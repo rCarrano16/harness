@@ -1,0 +1,233 @@
+"""Doctor, formatter, long conversation and status line."""
+import json
+import os
+import sys
+
+from helpers import FAKE, KIT, hook, sh
+from test_board import Two
+
+
+class Doctor(Two):
+    config = {"deny_paths": []}
+
+    def doctor(self, **env):
+        return self.run_("doctor.py", env=dict({"CLAUDE_CODE_SESSION_ID": ""}, **env))
+
+    def setUp(self):
+        super().setUp()
+        (self.root / ".claude/settings.local.json").write_text(json.dumps({"permissions": {"deny": ["Read(**/.env)"]}}))
+        self.ok("git_hook.py", "install")                           # a repository that was set up has the push check
+
+    def test_healthy(self):
+        code, out = self.doctor()
+        self.assertEqual(code, 2, out)                              # nothing is wrong, and outside a session nothing is proven
+        self.assertNotIn("FAIL", out)
+        self.assertIn("guard stops a force push", out)
+
+    def event(self, script, name, sid="s9", **data):
+        return hook(script, dict({"hook_event_name": name, "session_id": sid, "cwd": str(self.root),
+                                 "transcript_path": str(self.dir / "talk.jsonl")}, **data))[1]
+
+    def shell(self, *args, applied=True):
+        """A shell call as the tool makes it: the guard, the command unless refused, the check of its output."""
+        call = {"tool_name": "Bash", "tool_input": {"command": 'python "C:/a b/scripts/doctor.py" ' + " ".join(args)}}
+        r = self.event("pre_tool.py", "PreToolUse", **call)
+        if r and r["hookSpecificOutput"]["permissionDecision"] == "deny":
+            return "refused"
+        out = self.run_("doctor.py", *args, env={"CLAUDE_CODE_SESSION_ID": "s9"})[1]
+        r = self.event("redact.py", "PostToolUse", tool_response={"stdout": out}, **call)
+        if applied and r and "updatedToolOutput" in r["hookSpecificOutput"]:
+            out = r["hookSpecificOutput"]["updatedToolOutput"]["stdout"]
+        with open(self.dir / "talk.jsonl", "a", encoding="utf-8") as f:       # what the model received
+            f.write(json.dumps({"type": "attachment", "attachment": {"stdout": json.dumps(r)}}) + "\n")
+            f.write(json.dumps({"type": "user", "message": {"content": [{"type": "tool_result", "content": out}]}}) + "\n")
+        return out
+
+    def test_says_when_no_hook_runs_in_this_session(self):
+        code, out = self.doctor(CLAUDE_CODE_SESSION_ID="s9")
+        self.assertEqual(code, 1)
+        self.assertIn("NO GUARD IS ACTIVE", out)
+
+    def test_every_hook_is_seen_firing(self):
+        self.event("context.py", "SessionStart")
+        self.assertEqual(self.shell("--probe"), "refused")
+        self.assertIn("[REDACTED:aws-key]", self.shell("--sample"))
+        self.event("pre_tool.py", "PreToolUse", tool_name="Bash", tool_input={"command": "ls"})
+        code, out = self.doctor(CLAUDE_CODE_SESSION_ID="s9")
+        self.assertEqual(code, 0, out)
+        for what in ("SessionStart", "PreToolUse", "PostToolUse", "a refused call does not run", "a secret in an output is hidden"):
+            self.assertIn("ok   live: " + what, out)
+        self.assertIn("--   live: SubagentStart", out)
+        self.assertIn("NOT SEEN YET: 3", out)
+        self.assertNotIn("stopped or asked so far", out)               # the probe is not a stop of real work
+
+    def test_one_dead_hook_is_named(self):
+        self.event("context.py", "SessionStart")
+        code, out = self.doctor(CLAUDE_CODE_SESSION_ID="s9")
+        self.assertEqual(code, 1)
+        self.assertIn("ok   live: SessionStart", out)
+        self.assertIn("FAIL live: PreToolUse", out)
+
+    def test_a_probe_that_runs_is_a_failure(self):
+        for name in ("SessionStart", "UserPromptSubmit"):
+            self.event("context.py", name)
+        self.event("pre_tool.py", "PreToolUse", tool_name="Bash", tool_input={"command": "ls"})
+        code, out = self.run_("doctor.py", "--probe", env={"CLAUDE_CODE_SESSION_ID": "s9"})
+        self.assertEqual(code, 1)
+        self.assertIn("NOT STOPPED", out)
+        code, out = self.doctor(CLAUDE_CODE_SESSION_ID="s9")
+        self.assertEqual(code, 1)
+        self.assertIn("FAIL live: a refused call does not run", out)
+
+    def test_a_key_the_tool_did_not_hide_is_a_failure_even_if_the_hook_hid_it(self):
+        self.event("context.py", "SessionStart")
+        self.assertEqual(self.shell("--probe"), "refused")
+        self.assertIn("AKIA", self.shell("--sample", applied=False))   # the hook answered and the tool kept the original
+        code, out = self.doctor(CLAUDE_CODE_SESSION_ID="s9")
+        self.assertEqual(code, 1)
+        self.assertIn("FAIL live: a secret in an output is hidden", out)
+        self.assertIn("[REDACTED:aws-key]", self.shell("--sample"))    # the last try is the one that counts
+        self.assertEqual(self.doctor(CLAUDE_CODE_SESSION_ID="s9")[0], 0)
+
+    def test_without_the_conversation_the_hidden_key_is_not_proven(self):
+        self.event("context.py", "SessionStart")
+        self.shell("--probe")
+        self.shell("--sample")
+        (self.dir / "talk.jsonl").unlink()
+        code, out = self.doctor(CLAUDE_CODE_SESSION_ID="s9")
+        self.assertEqual(code, 2)
+        self.assertIn("--   live: a secret in an output is hidden", out)
+        self.assertIn("NOT PROVEN: 1", out)
+
+    def test_what_was_not_tried_is_not_called_ok(self):
+        self.event("context.py", "SessionStart")
+        self.event("pre_tool.py", "PreToolUse", tool_name="Bash", tool_input={"command": "ls"})
+        code, out = self.doctor(CLAUDE_CODE_SESSION_ID="s9")
+        self.assertEqual(code, 2)
+        self.assertIn("--   live: a refused call does not run", out)
+        self.assertIn("NOT PROVEN: 3", out)
+        code, out = self.doctor()
+        self.assertEqual(code, 2)
+        self.assertIn("NOT PROVEN", out)
+        self.assertIn("--   live: hooks firing", out)      # outside a session nothing can be proven
+
+    def test_an_agent_that_ended_without_a_start_is_a_failure(self):
+        self.event("context.py", "SessionStart")
+        self.shell("--probe")
+        self.shell("--sample")
+        self.event("subagent.py", "SubagentStop", agent_id="a1", agent_type="harness:implementer")
+        code, out = self.doctor(CLAUDE_CODE_SESSION_ID="s9")
+        self.assertEqual(code, 1)
+        self.assertIn("FAIL live: SubagentStart", out)
+        self.event("subagent.py", "SubagentStart", agent_id="a2", agent_type="harness:implementer")
+        self.assertIn("ok   live: SubagentStart", self.doctor(CLAUDE_CODE_SESSION_ID="s9")[1])
+
+    def test_only_the_exact_probe_is_refused(self):
+        for cmd in ('grep "doctor.py --probe" README.md', "python doctor.py --probe && ls", "python doctor.py"):
+            self.assertIsNone(self.event("pre_tool.py", "PreToolUse", tool_name="Bash", tool_input={"command": cmd}), cmd)
+
+    def test_names_the_company_setting_that_turns_hooks_off(self):
+        import doctor
+        f = self.dir / "managed-settings.json"
+        f.write_text(json.dumps({"allowManagedHooksOnly": True, "blockedMarketplaces": [], "model": "x"}))
+        found = list(doctor.company([f, self.dir / "missing.json"], registry=()))
+        self.assertEqual([k for k, _, _ in found], ["allowManagedHooksOnly"])
+        self.assertEqual(found[0][1], f.as_posix())
+        f.write_text("{")
+        self.assertEqual([k for k, _, _ in doctor.company([f], registry=())], ["unreadable"])
+
+    def test_reads_the_settings_of_another_config_folder(self):
+        (self.dir / "cfg").mkdir()
+        (self.dir / "cfg/settings.json").write_text('{"disableAllHooks": true}')
+        self.assertIn("cfg/settings.json", self.doctor(CLAUDE_CONFIG_DIR=str(self.dir / "cfg"))[1])
+
+    def test_broken_config_and_hooks_off(self):
+        (self.root / ".claude/settings.local.json").write_text('{"disableAllHooks": true}')
+        self.assertIn("disableAllHooks is on", self.doctor()[1])
+        (self.root / ".claude/harness.json").write_text("{")
+        self.assertIn("not valid JSON", self.doctor()[1])
+
+    def test_worktree_uses_the_setup_of_the_main_folder(self):
+        out = self.run_("doctor.py", cwd=self.other, env={"CLAUDE_CODE_SESSION_ID": ""})[1]
+        self.assertIn("ok   this repository was set up", out)
+        self.assertIn("do not travel to a worktree", out)
+
+    def test_shows_what_was_stopped(self):
+        hook("pre_tool.py", {"tool_name": "Bash", "tool_input": {"command": "git push origin main"}, "cwd": str(self.root)})
+        out = self.doctor()[1]
+        self.assertIn("stopped or asked so far: 1", out)
+        self.assertIn("shared branch", out)
+
+
+class Format(Two):
+    def setUp(self):
+        super().setUp()
+        tool = self.dir / "fmt.py"
+        tool.write_text("import sys\np = sys.argv[1]\nt = open(p).read()\nif 'bad' in t: print('line 1: bad'); sys.exit(1)\n"
+                        "open(p, 'w').write(t.replace(' ', ''))\n")
+        self.rule = ["*.py: \"%s\" \"%s\" {file}" % (sys.executable, tool)]
+
+    def edit(self, text, name="src/app.py"):
+        f = self.root / name
+        f.write_text(text)
+        out = hook("redact.py", {"hook_event_name": "PostToolUse", "tool_name": "Edit", "tool_input": {"file_path": str(f)},
+                                 "tool_response": {}, "cwd": str(self.root)})[1]
+        return f.read_text(), out["hookSpecificOutput"]["additionalContext"] if out else ""
+
+    def test_formats_and_returns_errors(self):
+        (self.root / ".claude/harness.local.json").write_text(json.dumps({"format": self.rule}))
+        self.assertEqual(self.edit("x = 1\n"), ("x=1\n", ""))
+        self.assertIn("line 1: bad", self.edit("x = bad\n")[1])
+        self.assertEqual(self.edit("a b\n", "README.md"), ("a b\n", ""))
+
+    def test_a_command_from_the_repository_never_runs(self):
+        (self.root / ".claude/harness.json").write_text(json.dumps({"format": self.rule}))
+        self.assertEqual(self.edit("x = 1\n"), ("x = 1\n", ""))
+
+
+class LongConversation(Two):
+    def say(self, tokens):
+        f = self.dir / "t.jsonl"
+        f.write_text(json.dumps({"type": "assistant", "message": {"usage": {"input_tokens": 10, "cache_read_input_tokens": tokens}}}) + "\n"
+                     + json.dumps({"type": "user"}) + "\n")
+        out = hook("context.py", {"hook_event_name": "UserPromptSubmit", "session_id": "s1", "cwd": str(self.root), "transcript_path": str(f)})[1]
+        return out["hookSpecificOutput"]["additionalContext"] if out else ""
+
+    def test_warns_once_per_step(self):
+        self.assertEqual(self.say(50_000), "")
+        self.assertIn("150 thousand", self.say(150_000))
+        self.assertEqual(self.say(155_000), "")
+        self.assertIn("210 thousand", self.say(210_000))
+        self.assertEqual(self.say(20_000), "")                     # compacted
+        self.assertIn("150 thousand", self.say(150_000))
+
+
+class StatusLine(Two):
+    def test_line(self):
+        self.ok("flow.py", "explore", "Fix x", "--lane", "fix")
+        r = sh_in(self.root, {"cwd": str(self.root), "cost": {"total_cost_usd": 1.234}, "context_window": {"used_percentage": 41.6}})
+        self.assertEqual(r, "feature/x | explore | $1.23 | context 42%")
+        self.assertEqual(sh_in(self.other, {"cwd": str(self.other), "context_window": {"used_percentage": None}}), "feature/y")
+
+
+def sh_in(cwd, data):
+    import subprocess
+    r = subprocess.run([sys.executable, str(KIT / "scripts/statusline.py")], cwd=cwd, input=json.dumps(data).encode(), capture_output=True)
+    assert r.returncode == 0, r.stderr
+    return r.stdout.decode("utf-8").strip()
+
+
+class Facts(Two):
+    config = {"deny_paths": ["data/**"]}
+
+    def test_facts_without_secrets(self):
+        (self.root / "data").mkdir(exist_ok=True)
+        (self.root / "data/real.py").write_text("amount = round(1.234, 2)  # payment\n")
+        (self.root / "README.md").write_text("Run it with %s\n" % FAKE["conn"])
+        (self.root / "src/pay.py").write_text("def f(x):\n    return round(x, 2)  # payment\n")
+        sh(self.root, "git", "add", "-A")
+        out = self.ok("repo_facts.py")
+        self.assertIn("money: src/pay.py:2", out)
+        self.assertIn("## File README.md", out)
+        self.assertNotIn("Sup3r", out)
+        self.assertRegex(out, r"blocked for the assistant: .*data/real.py")

@@ -1,0 +1,25 @@
+{
+  "extraKnownMarketplaces": {
+    "engineering": {
+      "source": {
+        "source": "git",
+        "url": "<clone URL of the internal repository>"
+      }
+    }
+  },
+  "enabledPlugins": {
+    "harness@engineering": true
+  },
+  "allowManagedHooksOnly": true,
+  "permissions": {
+    "disableBypassPermissionsMode": "disable",
+    "deny": [
+      "Read(**/.env)",
+      "Read(**/*.pfx)",
+      "Read(**/*.pem)",
+      "Read(**/*.bak)",
+      "Read(**/.ssh/**)",
+      "Read(**/.azure/**)"
+    ]
+  }
+}

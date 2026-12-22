@@ -1,0 +1,7 @@
+{
+  "name": "harness",
+  "version": "0.1.0",
+  "license": "MIT",
+  "description": "Engineering harness: from work item to reviewed PR, with guard rails, quality gates and cost per stage.",
+  "author": { "name": "Engineering" }
+}

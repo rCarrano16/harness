@@ -1,0 +1,14 @@
+{
+  "name": "engineering",
+  "owner": {
+    "name": "Engineering"
+  },
+  "plugins": [
+    {
+      "name": "harness",
+      "source": "./",
+      "description": "Engineering harness: from work item to reviewed PR."
+    }
+  ],
+  "description": "Guard rails and a workflow for changing code with an AI assistant."
+}
