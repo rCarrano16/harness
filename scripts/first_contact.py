@@ -79,6 +79,7 @@ def scan_history(root):
         elif line.startswith("+") and len(line) < 20000:
             for kind, _, _ in find(line, SECRETS):
                 hits[(kind, path)] = commit              # ends with the oldest commit
+    p.stdout.close()
     if p.wait():
         raise SystemExit("git log failed; the history was NOT checked")
     return [{"level": "secret", "kind": k, "file": f, "commit": c, "where": "history"} for (k, f), c in hits.items()]

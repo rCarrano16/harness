@@ -42,13 +42,21 @@ CONFIG_FILES = (".claude/harness.json", ".claude/harness.local.json")
 
 
 def in_agent():
-    """True inside a session of an AI tool. This and session_id() are the only places that name a tool: the adapter of
-    another tool sets HARNESS_AGENT and HARNESS_SESSION."""
+    """True inside a session of an AI tool. This, session_id() and outside() are the only places that name a tool:
+    the adapter of another tool sets HARNESS_AGENT and HARNESS_SESSION."""
     return bool(os.environ.get("HARNESS_AGENT") or os.environ.get("CLAUDECODE"))
 
 
 def session_id():
     return os.environ.get("HARNESS_SESSION") or os.environ.get("CLAUDE_CODE_SESSION_ID") or ""
+
+
+def outside(sid=""):
+    """The environment without the marks of this session, for a session of its own; with an id, as seen from inside that one.
+    What chooses the account or the provider stays."""
+    own = re.compile(r"^(HARNESS_(AGENT|SESSION)|CLAUDECODE|CLAUDE_(PID|EFFORT)|CLAUDE_CODE_(CHILD|SESSION|MESSAGING|BRIDGE|ENTRYPOINT|EXECPATH|STARTER)\w*)$")
+    env = {k: v for k, v in os.environ.items() if not own.match(k)}
+    return dict(env, CLAUDECODE="1", CLAUDE_CODE_SESSION_ID=sid) if sid else env
 
 
 def read_input():

@@ -3,8 +3,9 @@
     python git_hook.py install [repo]     once per repository: every worktree shares it
     python git_hook.py status [repo]
 
-A pre-push that is already there keeps running first, as pre-push.before-harness. Hooks the team keeps in a folder
+A hook that is already there keeps running first, as <name>.before-harness. Hooks the team keeps in a folder
 of the repository (core.hooksPath, husky) are never written: the person adds one line there.
+The second hook, post-checkout, gives a new worktree the personal settings: without them the plugin is off there.
 """
 import os
 import shutil
@@ -32,6 +33,23 @@ if [ ! -f "$check" ] || ! command -v "$py" >/dev/null 2>&1; then
   exit 1
 fi
 printf '%%s\\n' "$input" | "$py" "$check" "$@"
+"""
+
+TREE_MARK = "# engineering harness: post-checkout"
+TREE_HOOK = """#!/bin/sh
+%s
+# Written by the setup of the harness. Git runs it after `git worktree add`; a switch of branch is left alone.
+here=$(cd "$(dirname "$0")" && pwd)
+code=0
+if [ -x "$here/post-checkout.before-harness" ]; then
+  "$here/post-checkout.before-harness" "$@" || code=$?
+fi
+case "$1" in *[!0]*) exit $code ;; esac
+py="%s"
+command -v "$py" >/dev/null 2>&1 || py=python
+"$py" "$(git rev-parse --git-common-dir)/harness/worktree/worktree.py" ||
+  echo "harness: this worktree did not receive the personal settings, so the plugin may be off here. Run install.py again" >&2
+exit $code
 """
 
 
@@ -64,15 +82,32 @@ def install(root):
     if not personal:
         return ("not installed: this repository keeps its hooks in %s, which is not this tool's to write. To have the push check, "
                 "add this line to the pre-push there, yourself:\n  python \"%s\" \"$@\"" % (hooks.as_posix(), check.as_posix()))
+    return write(hooks, "pre-push", MARK, HOOK) or "installed: git refuses the push of an open phase%s" % (
+        " (the pre-push that was there runs first)" if (hooks / "pre-push.before-harness").exists() else "")
+
+
+def write(hooks, name, mark, text):
+    """Put the hook in place, keeping the one that was there. Return what prevented it, or None."""
     hooks.mkdir(parents=True, exist_ok=True)
-    f, before = hooks / "pre-push", hooks / "pre-push.before-harness"
-    if f.is_file() and MARK not in f.read_text(encoding="utf-8", errors="replace"):
+    f, before = hooks / name, hooks / (name + ".before-harness")
+    if f.is_file() and mark not in f.read_text(encoding="utf-8", errors="replace"):
         if before.exists():
             return "not installed: %s and %s are both there and neither is from the harness. Look at them first" % (f.name, before.name)
         f.rename(before)
-    f.write_text(HOOK % (MARK, Path(sys.executable).as_posix()), encoding="utf-8", newline="\n")
+    f.write_text(text % (mark, Path(sys.executable).as_posix()), encoding="utf-8", newline="\n")
     os.chmod(f, 0o755)
-    return "installed: git refuses the push of an open phase%s" % (" (the pre-push that was there runs first)" if before.exists() else "")
+
+
+def install_tree(root):
+    hooks, personal = place(root)
+    dst = common_dir(root) / "harness" / "worktree"
+    dst.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(KIT / "scripts" / "worktree.py", dst / "worktree.py")
+    if not personal:
+        return ("not installed: this repository keeps its hooks in %s, which is not this tool's to write. For a new worktree to have the "
+                "guards, add this line to the post-checkout there, yourself, or run install.py after each `git worktree add`:\n  python \"%s\""
+                % (hooks.as_posix(), (dst / "worktree.py").as_posix()))
+    return write(hooks, "post-checkout", TREE_MARK, TREE_HOOK) or "installed: a new worktree receives the personal settings"
 
 
 if __name__ == "__main__":

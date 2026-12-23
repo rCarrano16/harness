@@ -136,8 +136,8 @@ def company(files=None, registry=None):
             if s.get(key) or (key == "strictKnownMarketplaces" and s.get(key) == []):      # an empty list allows none
                 yield key, place, effect
         for plugin, on in (s.get("enabledPlugins") or {}).items():
-            if plugin.startswith("harness@") and on is False:
-                yield "enabledPlugins", place, "this plugin is turned off by the company"
+            if plugin.startswith("harness@") and isinstance(on, bool):
+                yield "enabledPlugins", place, "this plugin is turned %s by the company" % ("on" if on else "off")
 
 
 def rules():

@@ -7,11 +7,25 @@ This version has the guard rails, the workflow from task to reviewed change, the
 Claude Code 2.1.295 or later, Python 3.11 or later as `python`, git. No packages to install, no network calls.
 
 ## Start
-1. Before opening a repository with AI: `python scripts/first_contact.py <repo> --history`
-2. `python scripts/setup_repo.py <repo>` (personal: the team's files do not change). Use `--shared` once the team adopts it.
-3. Install: `claude plugin marketplace add <this folder or its git URL>`, then `claude plugin install harness@engineering`.
-   To try it for one session: `claude --plugin-dir <this folder>`.
-4. In a session: `/harness:setup` writes the CLAUDE file from the real code.
+In the folder of the repository:
+
+    python <this folder>/scripts/install.py
+
+It scans for secrets before any AI opens the code, writes the guard rails, runs the tests, installs the plugin, writes a first `CLAUDE.local.md` from the code and proves the guards in a real session. It ends with READY, or with what is missing and how to solve it. Run it again at any time: it completes, updates and checks. Nothing the team keeps in git changes.
+
+To have an assistant do it, say: "Run `python <this folder>/scripts/install.py` here and tell me what it says."
+
+It asks nothing, and stops only for a person:
+| It found | You answer with |
+|---|---|
+| secrets or personal data | look at them, then `--reviewed`. They stay blocked for the assistant |
+| tests that could reach something real, or none | `--test-command "<command>"` or `--no-tests` |
+| session commands of the repository itself | `--record-dir <its log>` or `--own-record` |
+| a company policy that stops plugins or hooks | nothing: ask who looks after the machine |
+
+The live check and the page use the model: a few cents to about one dollar at list price, on the plan or the account that is signed in.
+
+By hand, or to try it for one session: `python scripts/first_contact.py <repo> --history`, `python scripts/setup_repo.py <repo>`, `claude --plugin-dir <this folder>`. `setup_repo.py --shared` writes the files for the whole team, once it adopts the harness.
 
 ## Daily use
 | Command | When |
@@ -67,7 +81,7 @@ The setup also writes a `pre-push` hook in `.git/hooks`, once for all worktrees.
 - Cost is list price from `scripts/prices.json`, dated there. Update it when prices change.
 
 - The phase guard sees the edit tools. Code written through a shell command is not stopped there, but it still needs the review and the tests before the push.
-- Personal setup files stay in the main folder. A worktree uses its harness settings, but not its permission rules: run the setup there too if you want them.
+- The plugin is on per folder. A worktree made after the setup receives the personal settings from a `post-checkout` hook of git; one made before, or with hooks kept in the repository (husky), receives them when install.py runs again. Without them no guard works there, except the push check.
 - A person's steps (approve, human-read, dismiss, no-test, drop, a baseline in place of a failing test, accepting a difference) are a permission question. Do not add a rule that allows them without asking.
 - The board sees one machine.
 
