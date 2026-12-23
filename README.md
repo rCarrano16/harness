@@ -47,7 +47,7 @@ review, the documentation and, for money, imports and security, a person's readi
 A branch without a flow works as always.
 
 ## Several sessions at once
-Each session has its own worktree and branch. They share a board: who is on what, files changed in two places, messages and reservations
+Each session has its own worktree and branch: `git worktree add ../<name> -b feature/<name>` in the repository, then open `claude` in that folder. They share a board: who is on what, files changed in two places, messages and reservations
 (`python scripts/session_board.py`). With Claude Code they can also talk directly, and messages on the board arrive by themselves.
 With GitHub Copilot, run the setup with `--copilot`: it writes the instruction that makes it read and write the same board.
 
