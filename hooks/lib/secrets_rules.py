@@ -21,8 +21,13 @@ _P = [
 _D = [
     ("ssn", r"(?<![\d-])(?P<v>(?!000|666|9\d\d)\d{3}-(?!00)\d{2}-(?!0000)\d{4})(?![\d-])"),
 ]
+# Hidden in what a tool prints, not searched for in files: as a file scan it would stop on every order number.
+_O = [
+    ("ein", r"(?<![\d-])(?P<v>\d{2}-\d{7})(?![\d-])"),
+]
 SECRETS = [(k, re.compile(p)) for k, p in _P]
 PERSONAL = [(k, re.compile(p)) for k, p in _D]
+OUTPUT = [(k, re.compile(p)) for k, p in _O]
 PLACEHOLDER = re.compile(r"(?i)^(?:x{3,}|\*{3,}|\.{3,}|changeme|change_me|placeholder|your[_-].*|example.*|redacted.*|\[redacted.*|#\{.*|%\w+%)$")
 
 
@@ -34,9 +39,14 @@ def find(text, rules=None):
                 yield kind, m.start("v"), m.end("v")
 
 
-def redact(text):
+def own(cfg):
+    """The patterns this repository adds (`personal_patterns`): account numbers, internal ids. A broken one raises."""
+    return [("personal", re.compile(p if "(?P<v>" in p else "(?P<v>%s)" % p)) for p in (cfg or {}).get("personal_patterns") or []]
+
+
+def redact(text, cfg=None):
     """Return (clean text, kinds found)."""
-    spans = sorted(find(text), key=lambda s: (s[1], -s[2]))
+    spans = sorted(find(text, SECRETS + PERSONAL + OUTPUT + own(cfg)), key=lambda s: (s[1], -s[2]))
     out, pos, kinds = [], 0, []
     for kind, a, b in spans:
         if a < pos:

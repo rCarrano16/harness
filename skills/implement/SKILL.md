@@ -18,7 +18,7 @@ Task: $ARGUMENTS
 | research | the answer is a document | ends at step 3 |
 | trivial | text, style, simple config | one line of plan, no test first |
 
-The user sees the lane when they approve the plan. If you learn it was the wrong one, run `flow explore` again with the right one.
+The user sees the lane when they approve the plan. Wrong lane: before `flow start`, explore again; after it, the user runs `flow drop` first.
 
 ## 2. Open
 - On a shared branch, create the feature branch first, named the way this repository names them.

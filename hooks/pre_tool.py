@@ -9,7 +9,7 @@ sys.path.insert(0, str(Path(__file__).parent / "lib"))
 import guard_data
 import guard_git
 import guard_scope
-from common import emit, fired, git, load_config, read_input, repo_root, state_dir
+from common import emit, fired, git, load_config, push_check_gone, read_input, repo_root, state_dir
 
 GUARDS = (guard_data, guard_git, guard_scope)
 _FREE = {"Glob", "TodoWrite", "TaskCreate", "TaskUpdate", "TaskList", "TaskGet", "Agent", "Skill",
@@ -30,6 +30,9 @@ def decide(data):
         return ("deny", why) if why else None
     cwd = data.get("cwd") or "."
     root = repo_root(cwd)
+    gone = push_check_gone(root)
+    if gone:
+        return "deny", gone
     cfg = load_config(root)
     cache = {}
 

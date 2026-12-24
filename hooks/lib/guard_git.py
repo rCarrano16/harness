@@ -1,4 +1,6 @@
 """Integration belongs to people: no push to shared branches, no force push, no merge."""
+import os
+
 import phase
 import shell
 from common import branch as _branch, repo_root, resolve, split_git
@@ -72,6 +74,10 @@ def check(data, cwd, root, cfg, get_files):
                 # The rest of the line runs on the new branch.
                 new = [a for a in args if not a.startswith("-")]
                 branch = new[0] if new and "--" not in args else branch
+                st = phase.load(repo_root(where))
+                if new and "--" not in args and st and st["stage"] != "closed" and not os.path.exists(os.path.join(where, new[0])):
+                    msg = {"ask": "Leave this branch? Its flow (%s) stays here, and the other branch has none: nothing there asks for "
+                                  "a plan, a test or a review until a flow begins on it." % st["stage"]}
             elif sub in ("merge", "rebase", "commit", "cherry-pick", "revert", "am", "pull"):
                 if "--no-verify" in args or (sub == "commit" and "-n" in args):
                     msg = "Blocked: --no-verify skips the checks of the repository."

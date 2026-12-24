@@ -124,6 +124,11 @@ def main():
             raise SystemExit("phase '%s' is open. Close it, or drop the flow if the user gave up on it" % st["phase"])
         if not a.lane:
             raise SystemExit("choose the lane: --lane " + "|".join(phase.LANES))
+        from guard_git import _shared
+        here = (git(root, "branch", "--show-current") or "").strip()
+        if a.lane != "research" and here and _shared(here, cfg):
+            raise SystemExit("'%s' is a shared branch, and the flow belongs to the branch where it began. Create the feature branch "
+                             "first (git switch -c ...), then explore" % here)
         st = {"task": text, "lane": a.lane, "stage": "explore",
               "at": st["at"] if st and st.get("at") and st["stage"] in ("explore", "approved") else phase.code_print(root, cfg),
               "only_research": a.lane == "research" and (not st or bool(st.get("only_research"))), "n": (st or {}).get("n", 0)}

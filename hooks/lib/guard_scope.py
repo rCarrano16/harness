@@ -7,6 +7,16 @@ import shell
 from common import matches, relative, resolve, role
 
 READ_ONLY = {"explorer", "plan-critic", "reviewer", "verifier", "record-checker"}
+# Tools that only read or talk. Anything else, while code is locked, is a question for the person.
+_READS = {"Read", "Grep", "Glob", "LS", "WebSearch", "WebFetch", "NotebookRead", "BashOutput", "TaskOutput", "TaskStop",
+          "KillShell", "KillBash", "SendMessage", "ListAgents", "Monitor", "ListMcpResourcesTool", "ReadMcpResourceTool",
+          "ScheduleWakeup", "SendUserFile", "SubagentHandback", "EnterWorktree", "ExitWorktree", "PushNotification"}
+_READ_VERB = re.compile(r"(?i)(^|_)(get|list|read|search|query|fetch|find|describe|show|view|status|check|whoami|guide|resolve|lookup)(_|$)")
+_WRITE_VERB = re.compile(r"(?i)(^|_)(delete|remove|write|create|update|set|put|post|send|exec|execute|run|apply|drop|insert|push|merge|edit|"
+                         r"move|rename|upload|deploy|trigger|cancel|kill|add|replace|patch|reset|restore|publish|approve)(_|$)")
+_MOVES = {"mv", "rm", "rmdir", "cp", "ren", "rename", "del", "erase", "rd", "move", "copy", "xcopy", "robocopy", "ln", "mklink", "unlink",
+          "move-item", "remove-item", "rename-item", "copy-item", "new-item", "mi", "ri", "rni", "cpi", "ni"}
+_GIT_DIR = re.compile(r"(?i)(^|[\s/'\"=])\.git(/(harness|hooks)\b[^\s'\"]*)?/?['\"]?$")
 _CONTROL = [".claude/harness.json", ".claude/harness.local.json", ".claude/settings.json",
             ".claude/settings.local.json"]
 
@@ -64,6 +74,11 @@ def check(data, cwd, root, cfg, get_files):
             if q:
                 phase.asked(root, cmd)
                 return {"ask": q}
+        for argv in shell.commands(cmd, tool == "PowerShell"):
+            if shell.program(argv) in _MOVES and any(_GIT_DIR.search(a.replace("\\", "/")) for a in argv[1:]):
+                return "Blocked: the folder of git and the hooks in it are the last lock of the push. A person moves or removes them, in their own terminal."
+        if re.search(r"(?i)\.harness/installed", cmd):
+            return "Blocked: the note that this repository has the push check belongs to the person who installed it."
         if re.search(r"(?i)\.git/(harness/|hooks/|([\w./-]*/)?config\b)", cmd):
             for argv in shell.commands(cmd, tool == "PowerShell"):
                 if shell.program(argv) not in ("ls", "cat", "type", "get-content", "gc", "head", "tail", "jq") \
@@ -73,4 +88,12 @@ def check(data, cwd, root, cfg, get_files):
         if re.search(r"(?i)\.claude/(harness|settings)(\.local)?\.json", cmd) and re.search(
                 r"(?i)>|\b(tee|sed|rm|mv|cp|del|set-content|out-file|add-content|remove-item|python3?|node)\b", cmd):
             return {"ask": "This command touches the harness guard rails. Approve only if you asked for it."}
+        return None
+    name = tool.split("__")[-1].replace("-", "_")
+    if tool in _READS or tool.startswith("mcp__") and _READ_VERB.search(name) and not _WRITE_VERB.search(name):
+        return None
+    why = phase.locked(root)
+    if why:
+        return {"ask": "Code is locked on this branch (%s), and the harness does not know what the tool '%s' changes. "
+                       "Let it run?" % (why, tool)}
     return None

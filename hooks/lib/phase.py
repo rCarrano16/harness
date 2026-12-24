@@ -105,14 +105,28 @@ def changed(root, base, cfg):
     return sorted(out)
 
 
+def locked(root):
+    """In a few words, why no code may change on this branch now, or None."""
+    why = _locked(load(root))
+    return why and why.split(".")[0]
+
+
 def why_not_write(root, rel, cfg):
     """The reason this code file may not change now, or None. No flow on the branch means no opinion."""
     st = load(root)
     if not st or not is_code(rel, cfg) or os.path.isabs(rel):
         return None
+    return _locked(st)
+
+
+def _locked(st):
+    if not st:
+        return None
     if st["stage"] == "explore":
         return ("the work is being explored and the plan is not approved yet. Write the plan and the decisions in the "
                 "work record, then ask the user to approve it (flow.py approve)")
+    if st["stage"] == "approved":
+        return "the plan is approved and no phase has started. Start the first one (flow.py start)"
     if st["stage"] == "closed":
         return "the phase is closed. Start the next one first (flow.py start)"
     if st["proof"] == "test" and not st.get("red"):

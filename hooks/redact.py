@@ -4,20 +4,34 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent / "lib"))
 import board
-from common import emit, fired, read_input
+from common import emit, fired, load_config, read_input, repo_root, role
 from secrets_rules import redact
 
 
-def clean(value, kinds):
+def clean(value, kinds, cfg=None):
     if isinstance(value, str):
-        text, found = redact(value)
+        text, found = redact(value, cfg)
         kinds += found
         return text
     if isinstance(value, list):
-        return [clean(v, kinds) for v in value]
+        return [clean(v, kinds, cfg) for v in value]
     if isinstance(value, dict):
-        return {k: clean(v, kinds) for k, v in value.items()}
+        return {k: clean(v, kinds, cfg) for k, v in value.items()}
     return value
+
+
+def out_of_role(data):
+    """An agent that changed, through the shell, a file its role may not touch hears it now, not only when it ends."""
+    if not data.get("agent_id") or data.get("tool_name") not in ("Bash", "PowerShell"):
+        return ""
+    try:
+        import subagent
+        from common import state_dir
+        _, snap = subagent.load_snap(data, state_dir(data.get("cwd") or "."))
+        bad = subagent.outside(snap, role(data)) if snap and role(data) in subagent.CHECKED else []
+    except Exception:
+        return ""                          # the check at the end of the agent still runs
+    return subagent.message(bad) if bad else ""
 
 
 def main():
@@ -33,7 +47,8 @@ def main():
         news = "\n\n".join(x for x in (news, redact(after_edit(data))[0]) if x)
     except Exception as e:
         news = "\n\n".join(x for x in (news, "The formatter did not run (%s)." % type(e).__name__) if x)
-    out = clean(data.get("tool_response"), kinds)
+    out = clean(data.get("tool_response"), kinds, load_config(repo_root(data.get("cwd") or ".")))
+    news = "\n\n".join(x for x in (news, out_of_role(data)) if x)
     if kinds:
         emit({"hookSpecificOutput": {
             "hookEventName": "PostToolUse", "updatedToolOutput": out,

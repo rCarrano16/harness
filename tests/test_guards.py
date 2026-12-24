@@ -100,7 +100,8 @@ class Data(Repo):
     def test_production(self):
         self.assertEqual(self.ask("Bash", command="sqlcmd -S DB-PROD.corp.example -Q 'select 1'"), "deny")
         self.assertEqual(self.ask("PowerShell", command="Invoke-Sqlcmd -ServerInstance db-prod.corp.example"), "deny")
-        self.assertEqual(self.ask("Bash", command="sqlcmd -S db-dev.corp.example -Q 'select 1'"), "pass")
+        self.assertEqual(self.ask("Bash", command="sqlcmd -S db-dev.corp.example -Q 'select 1'"), "ask")      # real rows? the person says
+        self.assertEqual(self.ask("Bash", command="sqlcmd -S localhost -Q 'select 1'"), "pass")
 
     def test_cleared_file(self):
         (self.root / ".claude/harness.json").write_text('{"allow_paths": ["src/Web/Web.config"]}')

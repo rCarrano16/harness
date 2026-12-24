@@ -230,8 +230,13 @@ class Install:
         return None, " ".join(str(d.get("result") or d.get("subtype") or out).split())[-300:]
 
     def steps(self):
-        for part in (self.tracked, self.scan, self.setup, self.record, self.tests, self.plugin, self.page, self.live, self.trees):
+        for part in (self.tracked, self.scan, self.setup, self.markers, self.record, self.tests, self.plugin, self.page, self.live, self.trees):
             part()
+
+    def markers(self):
+        if not load_config(self.root)["production_markers"]:
+            self.look("no production server is named, so the guard cannot refuse a command that reaches one. Add their names "
+                      "to production_markers in .claude/harness.local.json, and to database_ok the servers that hold no real data")
 
     def tracked(self):
         held = [f for f in PERSONAL if worktree.tracked(self.root, f)]

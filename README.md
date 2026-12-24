@@ -54,22 +54,26 @@ With GitHub Copilot, run the setup with `--copilot`: it writes the instruction t
 ## What the guard rails do
 | Guard | Stops |
 |---|---|
-| data | reading secrets, also through git history, diffs and recursive commands; real data and config files nobody checked; commands that name production |
-| redact | secrets and US tax IDs in tool output, hidden before the model sees them |
-| git | push to shared branches, force push, skipping hooks, completing or approving a pull request |
+| data | reading secrets, also through git history, diffs and recursive commands; real data and config files nobody checked; commands that name production. Asks the person before a query to a database server not listed as free of real data |
+| redact | secrets, US tax IDs (SSN, EIN) and the patterns the repository adds, hidden in tool output before the model sees them |
+| git | push to shared branches, force push, skipping hooks, completing or approving a pull request. Asks before leaving a branch whose flow is open |
 | scope | a test writer touching code, an implementer touching tests, a reviewer writing anything |
-| phase | code before an approved plan and a failing test; a push before tests, review and documentation |
+| phase | code before an approved plan and a failing test; a push before tests, review and documentation. While code is locked, a tool it does not know asks the person |
 | board | nothing: asks the person before editing a file that another worktree changed |
 | log | nothing: records tokens, time and list-price cost by task, stage and agent |
 
 If a guard crashes or its config is broken, the call is blocked.
 
 ### The push check in git
-The setup also writes a `pre-push` hook in `.git/hooks`, once for all worktrees. Git itself then refuses the push of a branch whose phase is open, or whose commits are not the code that was tested and reviewed. It holds with any tool and with none.
+The setup also writes a `pre-push` hook in `.git/hooks`, once for all worktrees. Git itself then refuses a push to a shared branch, the push of a branch whose phase is open, and one whose commits are not the code that was tested and reviewed. It holds with any tool and with none.
+
+Three layers, each catching what the one before misses: the guard of the tool reads the text of a command and stops the direct way; git stops the push however the command was written; the server (branch policies, the pipeline) stops what a machine with its locks removed would send. The third is the team's, and no local tool replaces it.
 - A `pre-push` that was already there keeps running first, as `pre-push.before-harness`.
 - If the team keeps its hooks in a folder of the repository (`core.hooksPath`, husky), nothing is written there: the setup prints the one line to add.
-- A session cannot edit the hooks or point git to others. A person can, and can also push with `git push --no-verify` in their own terminal.
-- It does not know who asked for the push: that question stays with the guard above. A branch with no flow passes.
+- A session cannot edit the hooks or point git to others, and is refused when it names their folder to move or remove it. A person can, and can also push with `git push --no-verify` in their own terminal.
+- If the hook vanishes after the setup wrote it, every call of the session is refused until a person runs the setup again. The note that it was installed lives in `~/.harness/installed`, outside the repository.
+- What this does not close: a command that hides what it does (a script, a variable, a change of folder first) can remove the hook and push in one go, remove the note in `~/.harness/installed` so that the missing hook is no longer noticed, or push with the checks skipped. Reading the text of a command never closes that. The branch policy of the server does, and it is the first thing to check with the team.
+- It does not know who asked for the push: that question stays with the guard above. A feature branch with no flow passes.
 - If python or its copy in `.git/harness/pre-push` is missing, the push is refused with the way to fix it: run the setup again. The copy is refreshed on every setup, so run it after updating the plugin.
 
 ## Limits
@@ -77,7 +81,8 @@ The setup also writes a `pre-push` hook in `.git/hooks`, once for all worktrees.
   The real barrier is access: a development account that cannot reach production, and branch policies on the server.
 - Known gaps in the data guard: `git archive` or `tar` piped to another command, and diffs fetched from the server
   (`gh pr diff`). Only redaction applies there, so data files are not hidden.
-- Redaction knows common secret formats. It does not recognise names or addresses of people.
+- Redaction knows common secret formats, SSN and EIN. It does not recognise names or addresses of people. Add what the business must hide (account numbers, internal ids) as regular expressions in `personal_patterns`.
+- The database question sees the clients of the command line (`sqlcmd`, `psql`, `bcp`, `mysql`, `Invoke-Sqlcmd`) that name a server. A script or a test that opens its own connection is not seen: point them at a database with invented data. Bank account and routing numbers have no fixed shape, so nothing hides them until the repository adds its own `personal_patterns`.
 - Cost is list price from `scripts/prices.json`, dated there. Update it when prices change.
 
 - The phase guard sees the edit tools. Code written through a shell command is not stopped there, but it still needs the review and the tests before the push.
@@ -88,9 +93,11 @@ The setup also writes a `pre-push` hook in `.git/hooks`, once for all worktrees.
 ## Files
 - `~/.harness/records/<repository>/`: the work record, outside the repository. Set `record_dir` to use a log that already exists.
 - The harness stops shortcuts, not an attacker. A script that hides its own contents and pretends to run outside the session can still take a step of the person. Files changed through the shell before the plan or the test are found at the next step, not at the moment they change. An `accepted.json` written through the shell raises no question, but its reading is asked before the phase closes.
-- `.claude/harness.json` (team) and `.claude/harness.local.json` (personal): `deny_paths`, `allow_paths`, `production_markers`, `protected_branches`, `test_paths`, `doc_paths`, `risk_paths` (what a person reads line by line).
+- `.claude/harness.json` (team) and `.claude/harness.local.json` (personal): `deny_paths`, `allow_paths`, `production_markers`, `protected_branches`, `test_paths`, `doc_paths`, `risk_paths` (what a person reads line by line), `database_ok` (servers with no real data), `personal_patterns`, `test_command`, `record_dir`. Lists add to the defaults, except `test_paths` and `doc_paths`, which replace them.
 - `.git/harness/`: logs and evidence, shared by all worktrees, never committed.
 - `python scripts/cost.py <repo> --task <id>`: the cost report.
+
+The harness makes no network call and installs no package: every hook is Python from the standard library, in this folder, to be read.
 
 ## Tests
 `cd tests && python -m unittest`

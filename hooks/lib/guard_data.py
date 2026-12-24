@@ -20,6 +20,23 @@ _REMOTE = {"sqlcmd", "osql", "bcp", "invoke-sqlcmd", "psql", "mysql", "ssh", "sc
            "invoke-webrequest", "invoke-restmethod", "iwr", "irm", "az", "azcopy", "databricks",
            "kubectl", "helm", "terraform", "docker", "python", "python3", "node", "dotnet",
            "sqlpackage", "func", "enter-pssession", "invoke-command"}
+_DB = {"sqlcmd", "osql", "bcp", "invoke-sqlcmd", "psql", "mysql", "sqlpackage"}
+_HOST = {"sqlcmd": r"^(-S|/S)(.+)?$", "osql": r"^(-S|/S)(.+)?$", "bcp": r"^(-S|/S)(.+)?$",
+         "psql": r"^(-h|--host)=?(.+)?$", "mysql": r"^(-h|--host)=?(.+)?$", "invoke-sqlcmd": r"(?i)^(-serverinstance):?(.+)?$"}
+
+
+def _server(prog, argv):
+    """The server a database client names, or None when it uses the local default."""
+    for i, a in enumerate(argv[1:], 1):
+        m = prog in _HOST and re.match(_HOST[prog], a)
+        if m and (m.group(2) or i + 1 < len(argv)):
+            return m.group(2) or argv[i + 1]
+        m = re.search(r"(?i)(?:server|data source|host)\s*=\s*([^;\s'\"]+)", a) or re.search(r"(?i)://(?:[^@/\s]*@)?([^/:\s?]+)", a)
+        if m:
+            return m.group(1)
+    return None
+
+
 _PATHS = re.compile(r"[^\s'\"()=,;<>|{}\[\]]+")
 
 
@@ -212,7 +229,7 @@ def _check_folder(folder, root, cfg, get_files):
 
 
 def _check_shell(cmd, powershell, cwd, root, cfg, get_files):
-    where = [str(cwd)]
+    where, ask = [str(cwd)], None
     cmds = shell.commands(cmd, powershell)
     for k, argv in enumerate(cmds):
         prog = shell.program(argv)
@@ -225,6 +242,10 @@ def _check_shell(cmd, powershell, cwd, root, cfg, get_files):
             if mark:
                 return ("Blocked: this command reaches production ('%s'). The harness never touches "
                         "production. Use a development or disposable environment." % mark)
+            server = prog in _DB and _server(prog, argv)
+            if server and not any(ok.lower() in server.lower() for ok in cfg["database_ok"]):
+                ask = ask or {"ask": "Rows from the database on '%s' would reach the model. Is it free of real customer or "
+                                     "merchant data? If it always is, add it to database_ok in .claude/harness.local.json." % server[:80]}
         msg = _check_pipe(cmds, k, where[-1], powershell, root, cfg, get_files)
         if not msg and prog == "git":
             msg = _check_git(argv, where[-1], root, cfg, get_files)
@@ -244,6 +265,8 @@ def _check_shell(cmd, powershell, cwd, root, cfg, get_files):
                 words += [w.split(")", 1)[1] for w in words if w.startswith(":(") and ")" in w]
             for w in words:
                 w = w.lstrip("@<>").rstrip(":")
+                if prog in _DB and w == "*" and w != a:        # the star of a query, not of a folder
+                    continue
                 if not w or w.startswith("-") and "=" not in w:
                     continue
                 for base in where:
@@ -276,7 +299,7 @@ def _check_shell(cmd, powershell, cwd, root, cfg, get_files):
                         continue
                     if not _excluded(f, argv):
                         return _recursive_msg(f)
-    return None
+    return ask
 
 
 def check(data, cwd, root, cfg, get_files):

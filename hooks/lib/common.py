@@ -21,6 +21,8 @@ DEFAULTS = {
     "deny_paths": [],            # confirmed by first-contact; always wins
     "allow_paths": [],           # cleared by a human after first-contact
     "production_markers": [],    # host or database names that mean production
+    "database_ok": ["localhost", "127.0.0.1", "::1", "(local)", "(localdb)", "host.docker.internal"],   # servers with no real data
+    "personal_patterns": [],     # regular expressions of what this business must hide in tool output
     "protected_branches": ["main", "master", "production", "develop", "development", "dev",
                            "staging", "qa", "release/*", "release-*", "sprint/*", "sprint-*"],
     "test_paths": ["tests/**", "**/tests/**", "test/**", "**/*.Tests/**", "**/test_*.py",
@@ -197,6 +199,27 @@ def load_config(root):
                 elif k in cfg and isinstance(v, list):
                     cfg[k] = v if k in ("test_paths", "doc_paths") else cfg[k] + v
     return cfg
+
+
+def installed_mark(root):
+    """Where the note 'this repository has the push check' lives: outside .git, so it does not vanish with the hooks."""
+    import hashlib
+    base = Path(os.environ.get("HARNESS_RECORDS") or Path.home() / ".harness" / "records").parent / "installed"
+    return base / hashlib.sha1(os.path.realpath(common_dir(root) or root).lower().encode()).hexdigest()[:16]
+
+
+def push_check_gone(root):
+    """The reason every call stops: the push check was installed here and is not there any more. None otherwise."""
+    mark = installed_mark(root)
+    if not mark.is_file():
+        return None
+    hook = Path(mark.read_text(encoding="utf-8").strip())
+    try:
+        ok = "pre_push.py" in hook.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        ok = False
+    return None if ok else ("Blocked: the push check that the harness put in git (%s) is gone, so nothing runs here. A person runs "
+                            "install.py again in their own terminal, or removes %s if they took the harness out." % (hook.as_posix(), mark.as_posix()))
 
 
 def norm(path):

@@ -58,6 +58,9 @@ class Repo(unittest.TestCase):
         self.dir = Path(os.path.realpath(tempfile.mkdtemp(prefix="harness-")))
         self.addCleanup(shutil.rmtree, self.dir, onerror=_writable)
         self.root = self.dir / "repo"
+        before = os.environ.get("HARNESS_RECORDS")       # nothing a test writes may land in the person's own folder
+        os.environ["HARNESS_RECORDS"] = str(self.dir / "records")
+        self.addCleanup(lambda: os.environ.pop("HARNESS_RECORDS", None) if before is None else os.environ.__setitem__("HARNESS_RECORDS", before))
         for name, text in self.files.items():
             f = self.root / name
             f.parent.mkdir(parents=True, exist_ok=True)

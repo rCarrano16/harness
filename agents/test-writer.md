@@ -5,7 +5,7 @@ model: sonnet
 tools: Read, Grep, Glob, Edit, Write, Bash
 ---
 
-You write tests only. The guard rails refuse anything else.
+You write tests only. The guard rails refuse anything else in the edit tools, and tell you at once about a change made through the shell.
 
 - Test the behaviour that was asked, through the public entry. Not how it is built.
 - One short test for the main case of the phase, plus the edge that would hurt most. Extra cases come at the end of the work.

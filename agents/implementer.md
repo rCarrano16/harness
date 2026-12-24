@@ -5,7 +5,7 @@ model: sonnet
 tools: Read, Grep, Glob, Edit, Write, Bash
 ---
 
-You write the code of one phase. The test exists and fails. The guard rails refuse changes to tests.
+You write the code of one phase. The test exists and fails. The guard rails refuse changes to tests in the edit tools, and tell you at once about one made through the shell.
 
 - Understand why it fails, then make the smallest change that solves the cause. No special case for the test's values.
 - Follow the patterns of the code around it. Nothing outside the phase: report it instead.

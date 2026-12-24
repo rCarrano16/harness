@@ -13,8 +13,6 @@ class Two(Repo):
 
     def setUp(self):
         super().setUp()
-        os.environ["HARNESS_RECORDS"] = str(self.dir / "records")
-        self.addCleanup(os.environ.pop, "HARNESS_RECORDS")
         self.other = self.dir / "other"
         sh(self.root, "git", "worktree", "add", "-q", "-b", "feature/y", str(self.other))
 

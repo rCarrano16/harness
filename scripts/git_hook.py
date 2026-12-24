@@ -13,7 +13,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "hooks" / "lib"))
-from common import common_dir, git, repo_root
+from common import common_dir, git, installed_mark, repo_root
 
 KIT = Path(__file__).parent.parent
 MARK = "# engineering harness: pre-push"
@@ -82,7 +82,12 @@ def install(root):
     if not personal:
         return ("not installed: this repository keeps its hooks in %s, which is not this tool's to write. To have the push check, "
                 "add this line to the pre-push there, yourself:\n  python \"%s\" \"$@\"" % (hooks.as_posix(), check.as_posix()))
-    return write(hooks, "pre-push", MARK, HOOK) or "installed: git refuses the push of an open phase%s" % (
+    bad = write(hooks, "pre-push", MARK, HOOK)
+    if not bad:
+        mark = installed_mark(root)
+        mark.parent.mkdir(parents=True, exist_ok=True)
+        mark.write_text(str(hooks / "pre-push"), encoding="utf-8")
+    return bad or "installed: git refuses the push of an open phase%s" % (
         " (the pre-push that was there runs first)" if (hooks / "pre-push.before-harness").exists() else "")
 
 
