@@ -23,7 +23,7 @@ It asks nothing, and stops only for a person:
 | session commands of the repository itself | `--record-dir <its log>` or `--own-record` |
 | a company policy that stops plugins or hooks | nothing: ask who looks after the machine |
 
-The live check and the page use the model: a few cents to about one dollar at list price, on the plan or the account that is signed in.
+The live check and the page use the model: a few cents to about one dollar at list price, on the plan or the account that is signed in. They run on a middle model whatever the default of the account is, because a script judges both results; `--model <name>` chooses another.
 
 By hand, or to try it for one session: `python scripts/first_contact.py <repo> --history`, `python scripts/setup_repo.py <repo>`, `claude --plugin-dir <this folder>`. `setup_repo.py --shared` writes the files for the whole team, once it adopts the harness.
 

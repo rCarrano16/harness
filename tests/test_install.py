@@ -106,6 +106,18 @@ class Install(Clean):
         self.assertEqual((self.root / ".gitignore").read_text(encoding="utf-8"), "build/\n")
         self.assertIn("CLAUDE.local.md", (self.root / ".git/info/exclude").read_text(encoding="utf-8"))
 
+    def test_the_sessions_use_a_middle_model_unless_the_person_names_another(self):
+        self.install()
+        for call in self.sessions():
+            self.assertEqual(call[call.index("--model") + 1], "sonnet", call)
+
+    def test_the_person_can_name_the_model(self):
+        (self.root / "CLAUDE.local.md").unlink(missing_ok=True)
+        self.install("--model", "opus")
+        self.assertTrue(self.sessions())
+        for call in self.sessions():
+            self.assertEqual(call[call.index("--model") + 1], "opus", call)
+
     def test_the_marketplace_is_this_very_folder(self):
         self.install()
         self.assertIn(("plugin", "marketplace", "add", str(KIT)), self.calls)

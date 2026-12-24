@@ -219,7 +219,8 @@ class Install:
 
     def ask(self, *args, text, limit):
         """One session of the model. Return (its result, None) or (None, why not)."""
-        code, out = claude(self.root, "-p", "--output-format", "json", "--strict-mcp-config", "--max-budget-usd", "2", *args, text=text, limit=limit)
+        code, out = claude(self.root, "-p", "--output-format", "json", "--strict-mcp-config", "--max-budget-usd", "2",
+                           "--model", self.a.model, *args, text=text, limit=limit)
         try:
             d = json.loads(out)
         except ValueError:
@@ -443,6 +444,7 @@ def run(argv, say=print):
     ap.add_argument("--own-record", action="store_true")
     ap.add_argument("--test-command")
     ap.add_argument("--record-dir")
+    ap.add_argument("--model", default="sonnet", help="the model of the two sessions this script opens (default: sonnet)")
     a = ap.parse_args(argv)
     if in_agent() and (a.reviewed or a.no_tests or a.test_command):
         raise SystemExit("this answer belongs to the user. Ask them to run it in their own terminal:\n  python \"%s\" %s" % (
