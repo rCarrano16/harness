@@ -4,7 +4,9 @@ import re
 import board
 import phase
 import shell
-from common import matches, relative, resolve, role
+import os
+
+from common import common_dir, matches, relative, resolve, role
 
 READ_ONLY = {"explorer", "plan-critic", "reviewer", "verifier", "record-checker"}
 # Tools that only read or talk. Anything else, while code is locked, is a question for the person.
@@ -45,6 +47,15 @@ def check(data, cwd, root, cfg, get_files):
         if re.search(r"/\.git/(hooks/|(.*/)?config(\.worktree)?$)", full.lower().replace("\\", "/")):
             return "Blocked: the hooks of git and its configuration are the last lock of the push. A person changes them, in their own terminal."
         agent = role(data)
+        there = os.path.dirname(full)
+        while there and not os.path.isdir(there) and os.path.dirname(there) != there:
+            there = os.path.dirname(there)
+        mine, theirs = common_dir(root), common_dir(there) if os.path.isdir(there) else None
+        if theirs and mine and os.path.realpath(theirs) != os.path.realpath(mine):
+            if agent:
+                return "Blocked: an agent writes only in the repository of its session ('%s')." % full
+            return {"ask": "This writes in another repository (%s), where no plan, test or review of this work watches. "
+                           "Is it yours to change from here?" % full}
         if agent:
             why = allowed(agent, rel, cfg)
             if why:
@@ -71,6 +82,11 @@ def check(data, cwd, root, cfg, get_files):
             q = phase.question(shell.commands(cmd, tool == "PowerShell"), root, cfg)
             if q and role(data):
                 return "Blocked: this step belongs to the user, not to an agent."
+            real = [c for c in shell.commands(cmd, tool == "PowerShell") if c and not c[0].startswith("$") and "=" not in c[0]
+                    and shell.program(c) not in ("cd", "set-location", "pushd", "bash", "sh", "pwsh", "powershell", "cmd")]
+            if q and len(real) > 1:
+                return ("Blocked: a step of the user runs alone in its command, so their yes answers one thing. Run it alone; what "
+                        "comes next goes in the next command.")
             if q:
                 phase.asked(root, cmd)
                 return {"ask": q}

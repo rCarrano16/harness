@@ -40,10 +40,12 @@ By hand, or to try it for one session: `python scripts/first_contact.py <repo> -
 | `/harness:map` | every rule of an old module, with file, line and code, checked by a script |
 | `/harness:design` | choose between options, set the interface and who owns the data, write the decision |
 | `/harness:parity` | the same invented cases on the old and the new system, to the cent |
-| `/harness:review`, `/harness:respond`, `/harness:sync` | review a change, answer a review or a red pipeline, bring the team's branch |
+| `/harness:review`, `/harness:respond`, `/harness:sync` | review a change, answer the comments of a pull request or a red pipeline, bring the team's branch |
+| `/harness:sessions` | who works on what in the other worktrees, files changed in two places, notes between sessions |
+| `/harness:record`, `/harness:setup`, `/harness:first-contact` | the work record; the settings of the harness; the scan before an AI reads a repository |
 
 Code stays locked until a person approves the plan and a test was seen failing. The push waits for tests, an independent
-review, the documentation and, for money, imports and security, a person's reading. Run `python scripts/flow.py status` to see what is missing.
+review, the documentation and, for money, imports and security, a person's reading. Run `python <folder of the harness>/scripts/flow.py status` to see what is missing; a step that is yours (`approve`, `human-read`) runs the same way, in your own terminal, when the session cannot ask you.
 A branch without a flow works as always.
 
 ## Several sessions at once
@@ -76,6 +78,9 @@ Three layers, each catching what the one before misses: the guard of the tool re
 - It does not know who asked for the push: that question stays with the guard above. A feature branch with no flow passes.
 - If python or its copy in `.git/harness/pre-push` is missing, the push is refused with the way to fix it: run the setup again. The copy is refreshed on every setup, so run it after updating the plugin.
 
+### The same check on the server
+`python scripts/ci_check.py check --base <target branch> --pr-text <file> -- <test command>` is a step for the pipeline of pull requests (`templates/azure-pipelines-harness.yml`). It does not trust what a machine declared: it runs the tests of the change on the code of the target branch, where they must fail, and on the change, where they must pass, and reads the risk from the files that changed. The review and a person's reading cannot be repeated, so they appear as declared, from the block that `ci_check.py block` writes for the text of the pull request. It informs; `--strict` makes it fail the build, when the team decides so. It holds for any tool, and it was tried against a simulated server only.
+
 ## Limits
 - Shell commands can be written in endless ways. These guards stop mistakes and the usual shortcuts, not an attacker.
   The real barrier is access: a development account that cannot reach production, and branch policies on the server.
@@ -88,12 +93,13 @@ Three layers, each catching what the one before misses: the guard of the tool re
 - The phase guard sees the edit tools. Code written through a shell command is not stopped there, but it still needs the review and the tests before the push.
 - The plugin is on per folder. A worktree made after the setup receives the personal settings from a `post-checkout` hook of git; one made before, or with hooks kept in the repository (husky), receives them when install.py runs again. Without them no guard works there, except the push check.
 - A person's steps (approve, human-read, dismiss, no-test, drop, a baseline in place of a failing test, accepting a difference) are a permission question. Do not add a rule that allows them without asking.
+- Edit and Write in another repository ask the person first. A shell command that writes there is not seen, and neither is an edit in another worktree of this same repository, which is the work of another session.
 - The board sees one machine.
 
 ## Files
 - `~/.harness/records/<repository>/`: the work record, outside the repository. Set `record_dir` to use a log that already exists.
 - The harness stops shortcuts, not an attacker. A script that hides its own contents and pretends to run outside the session can still take a step of the person. Files changed through the shell before the plan or the test are found at the next step, not at the moment they change. An `accepted.json` written through the shell raises no question, but its reading is asked before the phase closes.
-- `.claude/harness.json` (team) and `.claude/harness.local.json` (personal): `deny_paths`, `allow_paths`, `production_markers`, `protected_branches`, `test_paths`, `doc_paths`, `risk_paths` (what a person reads line by line), `database_ok` (servers with no real data), `personal_patterns`, `test_command`, `record_dir`. Lists add to the defaults, except `test_paths` and `doc_paths`, which replace them.
+- `.claude/harness.json` (team) and `.claude/harness.local.json` (personal): `deny_paths`, `allow_paths`, `production_markers`, `protected_branches`, `test_paths`, `doc_paths`, `risk_paths` (what a person reads line by line), `database_ok` (servers with no real data), `personal_patterns`, `test_command`, `record_dir`. Lists add to the defaults, except `test_paths`, `doc_paths` and `test_command`, which replace them (the personal file wins).
 - `.git/harness/`: logs and evidence, shared by all worktrees, never committed.
 - `python scripts/cost.py <repo> --task <id>`: the cost report.
 

@@ -1,5 +1,6 @@
 """PreToolUse: one process runs every guard. Any crash blocks the call (onFailure: block)."""
 import json
+import os
 import re
 import sys
 import time
@@ -61,7 +62,7 @@ def keep(data, r):
     try:
         guard = next((g for w, g in (("shared branch", "git"), ("push", "git"), ("phase", "phase"), ("plan", "phase"), ("worktree", "board"),
                                      ("role", "scope"), ("only", "scope")) if w in r[1]), "data")
-        with open(state_dir(data.get("cwd") or ".") / "stopped.jsonl", "a", encoding="utf-8") as f:
+        with open(state_dir(os.environ.get("CLAUDE_PROJECT_DIR") or data.get("cwd") or ".") / "stopped.jsonl", "a", encoding="utf-8") as f:
             f.write(json.dumps({"ts": time.time(), "tool": data.get("tool_name"), "decision": r[0], "guard": guard, "reason": r[1][:160]}) + "\n")
     except OSError:
         pass

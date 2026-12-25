@@ -126,5 +126,7 @@ def commands(cmd, powershell=False, depth=0):
 
 
 def program(argv):
+    if not argv:
+        return ""
     name = argv[0].replace("\\", "/").rsplit("/", 1)[-1].lower()
     return re.sub(r"\.(exe|cmd|bat|ps1)$", "", name)

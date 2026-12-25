@@ -39,6 +39,14 @@ class Flow(Two):
         self.write("src/app.py", "x = 2\n")
         self.flow(*GREEN)
 
+    def test_the_evidence_block_for_the_pull_request_comes_from_the_flow(self):
+        self.assertIn("lane: none", self.ok("ci_check.py", "block"))
+        self.phase_done()
+        self.review("RISK: money\nVERDICT: ok")
+        out = self.ok("ci_check.py", "block")
+        for line in ("<!-- harness-evidence", "lane: fix", "test-first: seen failing", "review: ok", "risk: money", "human-read: no", "-->"):
+            self.assertIn(line, out)
+
     def test_no_flow_no_opinion(self):
         self.assertEqual(self.edit(), "pass")
         self.assertEqual(self.ask("Bash", command="git push origin feature/x"), "pass")

@@ -206,7 +206,7 @@ def risky(root, cfg, st):
     """Changed files a person reads line by line. The plan or the reviewer says the work touches money, imports or
     security: all its code. Nobody said it does not: all its code too. In any case, the files whose name says it."""
     said = {st.get("risk") or "unknown", (st.get("review") or {}).get("risk") or "unknown", st.get("worst") or "none"}
-    return [f for f in changed(root, st["base"], cfg) if not matches(f, cfg["doc_paths"])
+    return [f for f in changed(root, st["base"], cfg) if not matches(f, cfg["doc_paths"]) and os.path.exists(os.path.join(str(root), f))
             and (matches(f, cfg["risk_paths"]) or said != {"none"} and is_code(f, cfg))]
 
 
@@ -255,6 +255,9 @@ def why_not_push(root, cfg, name=None, commit="HEAD"):
     st = load(root, name)
     if not st:
         return None
+    if st["stage"] in ("explore", "approved") and not st.get("n"):
+        return ("the work of this branch is at the plan: nothing was built, tested or reviewed yet. Go on with /harness:implement, "
+                "or the user leaves the flow")
     if st["stage"] != "closed":
         return "this phase is not closed. Run /harness:end-phase: tests, review and documentation come before the push"
     if st["closed"]["print"] != fingerprint(root, cfg, commit):
@@ -299,13 +302,13 @@ def question(commands, root, cfg):
             risk = next((b for a, b in zip(words, words[1:]) if a == "--risk"), "not said")
             extra = "[lane: %s%s. Touches money, imports or security: %s%s] %s" % (
                 st.get("lane", "?"), ", no test first" if st.get("lane") == "trivial" else "", "NO" if risk == "none" else risk,
-                "" if risk == "none" else ", so you will read its code line by line", extra)
+                "" if risk == "none" else ", so you will read its code line by line", re.sub(r"\s*--risk[= ]+\S+", "", extra))
     return "%s %s" % (PERSON[step], extra)
 
 
 # pytest (FAILED x, ERROR x), unittest (FAIL: x, ERROR: x), dotnet test (Failed x [1 ms]), jest (FAIL file, \u2715 x (1 ms)).
 # An ERROR with no colon counts only when a test id or a path follows: the rest is a line of some log.
-FAILED = re.compile(r"^\s*(?:(?:FAILED|FAIL)\s+|ERROR\s+(?=\S*(?:::|[/\\]|\.py\b))|(?:FAIL|ERROR):\s+|Failed\s+|[\u2715\u00d7]\s+)"
+FAILED = re.compile(r"^\s*(?:(?:FAILED|FAIL)\s+|ERROR\s+(?!\S+:\S+:\d+\s)(?=\S*(?:::|[/\\]|\.py\b))|(?:FAIL|ERROR):\s+|Failed\s+|[\u2715\u00d7]\s+)"
                     r"(.+?)(?:\s+-\s.*|\s+\[.*|\s+\(\d[\d.]*\s*m?s\))?\s*$", re.M)
 
 

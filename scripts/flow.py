@@ -72,7 +72,7 @@ def status(root, cfg, st):
     if st["stage"] == "build":
         for k in ("red", "baseline", "green"):
             if st.get(k):
-                print("%s: %s" % (k, " ".join(st[k]["cmd"])))
+                print("%s: %s%s" % (k, " ".join(st[k]["cmd"]), " (seen failing with: %s)" % st[k]["expect"] if st[k].get("expect") else ""))
         if not cfg["test_command"]:
             print("no command for the tests of the whole project (test_command in .claude/harness.json): only the tests of the phase are required")
         elif st.get("full"):
@@ -131,7 +131,8 @@ def main():
                              "first (git switch -c ...), then explore" % here)
         st = {"task": text, "lane": a.lane, "stage": "explore",
               "at": st["at"] if st and st.get("at") and st["stage"] in ("explore", "approved") else phase.code_print(root, cfg),
-              "only_research": a.lane == "research" and (not st or bool(st.get("only_research"))), "n": (st or {}).get("n", 0)}
+              "only_research": a.lane == "research" and (not st or bool(st.get("only_research"))), "n": (st or {}).get("n", 0),
+              "proofs": (st or {}).get("proofs", [])}
     elif a.step == "approve":
         need(st, "explore")
         early()
@@ -145,7 +146,7 @@ def main():
         else:
             if st["stage"] == "approved":
                 early()
-            st.update(base=(st.get("closed") or {}).get("head") or head, since=now, docs_ok=[])
+            st.update(base=(st.get("closed") or {}).get("head") or head, since=now, docs_ok=[], batch=st["n"])
             st.pop("worst", None)
             if cfg["test_command"]:            # before any change: what fails now is not this work's fault
                 code, out = run(cfg["test_command"], quiet=True)
@@ -176,7 +177,7 @@ def main():
             raise SystemExit("not red: the tests pass, so this test proves nothing yet")
         if a.expect not in out:
             raise SystemExit("it failed, but not with '%s'. Fix the test until it fails for the right reason" % a.expect)
-        st["red"] = {"tests": phase.tests_print(root, cfg), "cmd": cmd, "ts": now}
+        st["red"] = {"tests": phase.tests_print(root, cfg), "cmd": cmd, "ts": now, "expect": a.expect}
     elif a.step in ("baseline", "green"):
         need(st, "build")
         if a.step == "green" and st["proof"] != "check" and not st.get("red" if st["proof"] == "test" else "baseline"):
@@ -197,6 +198,9 @@ def main():
         if run(cmd)[0] != 0:
             raise SystemExit("not green")
         st[a.step] = stamp(tests=phase.tests_print(root, cfg), cmd=cmd)
+        if a.step == "green" and before:               # kept for the whole branch: the run of the project and the pull request use it
+            st["proofs"] = [p for p in st.get("proofs", []) if p["n"] != st["n"]] + [
+                {"n": st["n"], "phase": st["phase"], "cmd": before["cmd"], "expect": before.get("expect")}]
     elif a.step == "full":
         need(st, "build")
         if not cfg["test_command"]:
@@ -209,7 +213,17 @@ def main():
         if code and not failed:
             raise SystemExit("they do not pass, they did not pass before the change either, and the output does not name which tests fail. "
                              "Only the user decides: flow.py accept-tests \"<why>\"")
+        also = []
+        for p in st.get("proofs", []):                 # the command of the project may not reach a test that a phase brought
+            if p["n"] > st.get("batch", 0) and p["cmd"] != cfg["test_command"] and p["cmd"] not in also:
+                if run(p["cmd"], quiet=True)[0] != 0:
+                    raise SystemExit("not passing: the test of phase '%s' fails now (%s). The command of the project passed, so it does "
+                                     "not run this test: say so to the user" % (p["phase"], " ".join(p["cmd"])))
+                also.append(p["cmd"])
         st["full"] = stamp(old=failed)
+        if also:
+            print("the tests of each phase passed too, run apart in case the command of the project does not reach them: "
+                  + "; ".join(" ".join(c) for c in also))
         if failed:
             print("these already failed before the change and do not count: " + ", ".join(failed))
     elif a.step == "accept-tests":

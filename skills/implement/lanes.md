@@ -16,9 +16,13 @@
 
 ## migration
 - One branch and one record per pull request. `work_record.py backlog` lists each one in the project file with its way back.
-- Order: harness:map the old module, harness:design the interface and the owner of each piece of data, harness:parity before the new code, then the switch.
+- Order, each step with its tool; do not write another:
+  1. harness:map the old module. Before it ends, each money result has three examples (normal, a limit, a rounding edge) calculated by hand and run on the old system, on a database that can be thrown away. What could not run is said.
+  2. harness:design the interface and the owner of each piece of data. A contract kept in another repository is shown to the user, who changes it there.
+  3. harness:parity before the new code: `scripts/parity.py` records cases from the old system and compares the new one to the cent. A difference is fixed, or the user accepts it in `accepted.json` with the reason.
+  4. The switch.
 - The old code is the specification, odd parts included. Never change a rule while moving it: that is another pull request.
-- The switch is a setting, off by default. Fill in `templates/cutover.md` of the harness, and rehearse going back before going.
+- The switch is a setting, off by default, and the user turns it, never you. It has a position where nobody writes, used while going from one side to the other. Fill in `templates/cutover.md` of the harness: the checks of the way back are written before the switch, the way back is rehearsed before going, and a check that did not run is said when you ask for the approval.
 - Reserve the migration number (skill harness:sessions) before you create the file.
 - Expand, move, contract: the old path works until the new one is proven.
 

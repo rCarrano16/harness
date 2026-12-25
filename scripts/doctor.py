@@ -234,6 +234,8 @@ def stopped(root):
 def main():
     for s in (sys.stdout, sys.stderr):
         s.reconfigure(encoding="utf-8")
+    if sys.argv[1:2] in (["--help"], ["-h"]):
+        return print(__doc__)
     if sys.argv[1:2] in (["--probe"], ["--sample"]):
         sys.exit({"--probe": probe, "--sample": sample}[sys.argv[1]](repo_root(".")))
     root, bad = repo_root(sys.argv[1] if len(sys.argv) > 1 else "."), Counter()

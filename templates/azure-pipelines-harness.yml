@@ -1,0 +1,21 @@
+# A step for the pipeline of pull requests. It informs; add --strict when the team wants it to fail the build.
+# It does again, on the server, what the guards asked for on the machine of whoever opened the pull request:
+# the tests of the change must fail on the target branch and pass on the change, and the risk is read from the files.
+# To confirm in your organisation: the names of the predefined variables, and how the text of the pull request is read.
+parameters:
+  - name: harness          # folder where the harness was checked out
+    type: string
+  - name: testCommand      # one that accepts test files at the end
+    type: string
+    default: python -m pytest
+
+steps:
+  - checkout: self
+    fetchDepth: 0          # the target branch is needed to compare
+  - script: |
+      az repos pr show --id $(System.PullRequest.PullRequestId) --query description -o tsv > $(Agent.TempDirectory)/pr.md
+      python ${{ parameters.harness }}/scripts/ci_check.py check --base origin/$(System.PullRequest.TargetBranchName) --pr-text $(Agent.TempDirectory)/pr.md -- ${{ parameters.testCommand }}
+    displayName: Harness check
+    condition: eq(variables['Build.Reason'], 'PullRequest')
+    env:
+      AZURE_DEVOPS_EXT_PAT: $(System.AccessToken)

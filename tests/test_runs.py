@@ -106,6 +106,8 @@ class Cost(Repo):
         self.assertAlmostEqual(runlog.price("claude-haiku-5-5", dict(u, cache_read_input_tokens=200_000)),
                                (200_000 * .05 + 20_000 * .625 + 10_000 * 1) / 1e6)
         self.assertAlmostEqual(runlog.price("claude-opus-5-5", dict(u, speed="fast")), 2 * runlog.price("claude-opus-5-5", u))
+        for new, old in (("claude-opus-5-6", "claude-opus-5-5"), ("claude-sonnet-5-6", "claude-sonnet-5-5")):      # not the older price of the prefix
+            self.assertAlmostEqual(runlog.price(new, u), runlog.price(old, u))
 
     def test_by_stage(self):
         st = self.root / ".git/harness"

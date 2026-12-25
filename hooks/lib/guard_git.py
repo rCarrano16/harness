@@ -69,7 +69,9 @@ def check(data, cwd, root, cfg, get_files):
                 why = None if msg else phase.why_not_push(repo_root(where), cfg)
                 msg = msg or (why and "Blocked: %s." % why)
                 if not msg and phase.load(repo_root(where)) and not phase.push_called(repo_root(where)):
-                    msg = {"ask": "Push this branch? Your last message did not call end-phase or end-worktree."}
+                    msg = {"ask": "Push this branch of another repository (%s)? The command you called answers for the repository of "
+                                  "this session only." % os.path.basename(str(repo_root(where)))} if os.path.realpath(
+                        str(repo_root(where))) != os.path.realpath(str(root)) else {"ask": "Push this branch? It goes without this question only as the direct answer to /harness:end-phase or /harness:end-worktree; you said something else since, so the yes is asked again."}
             elif sub in ("switch", "checkout") and args:
                 # The rest of the line runs on the new branch.
                 new = [a for a in args if not a.startswith("-")]

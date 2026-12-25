@@ -21,21 +21,21 @@ Task: $ARGUMENTS
 The user sees the lane when they approve the plan. Wrong lane: before `flow start`, explore again; after it, the user runs `flow drop` first.
 
 ## 2. Open
-- On a shared branch, create the feature branch first, named the way this repository names them.
+- On a shared branch, create the feature branch first, named as this repository does.
 - `flow explore "<task>" --lane <lane>` prints the rules of that lane. Follow them. Start the work record if it has none (skill harness:record).
 - If you have not read this area, use harness:start-area.
 
 ## 3. Explore and ask
 - Is it real? A defect from a ticket is reproduced, or confirmed in the code, before any plan. If it is not real, record why and stop.
-- Where else? Search the same concept in every side of the system: API, jobs, screens, SQL, reports, contracts. Use harness:explorer for wide searches.
+- Where else? Search the same concept in every side: API, jobs, screens, SQL, reports, contracts. Use harness:explorer for wide searches.
 - Ask the user what the code cannot answer, with 2 to 4 options and your recommendation, all in one go. Record each answer in the same response.
 
 ## 4. Plan
 - Money: the plan shows three examples with the arithmetic by hand, before anything else.
 - Small phases. Each one has a result you can see, its test, and its files. Say what is out of scope. A phase that was not in the approved plan goes back to the user before `flow start`: nothing enforces this, so it is on you.
-- Does it hold for every case, or only for the example in the ticket?
-- Feature, migration or money: harness:plan-critic tries to break the plan. Fix it before showing.
-- Show the plan to the user. When they agree, run `flow approve "<plan in one line>" --risk <none, money, import or security>`. With a risk they read all its code before it goes out; in doubt, it has one. Their screen asks for the confirmation; never work around it.
+- Does it hold for every case, or only the ticket's example?
+- Feature, migration or money: harness:plan-critic tries to break the plan. Fix it first.
+- Show the plan to the user. When they agree, run `flow approve "<plan in one line>" --risk <none, money, import or security>`. With a risk they read all its code before it goes out; in doubt, it has one. Their screen asks; if it cannot, give them that command for their terminal. Never retry or work around it.
 
 ## 5. Build, one phase at a time
 1. `flow start "<phase>"`.

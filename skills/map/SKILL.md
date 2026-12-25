@@ -14,7 +14,8 @@ Module: $ARGUMENTS
 4. **Sections:** what it does; entry points; rules; data read and written; settings that change the result; rounding and types at each step; same thing computed in more than one place, and where they disagree; what happens on null, zero, duplicates and running twice; who calls it and what breaks; questions.
 5. **Check it.** `python "${CLAUDE_PLUGIN_ROOT}/scripts/check_citations.py" <page> --root <repository>` must pass. Then harness:verifier tries to disprove each rule about money and five others, reading the code, not the page.
 6. **Order.** If more than one module will move: one line each with what it depends on, what depends on it, who writes its data, the risk, and its place in the order.
-7. **Questions.** For each one: what the code shows, why it cannot answer, who may know. A setting in a database is a question until someone reads its value. Put them in the work record.
+7. **Examples.** For each money result, three examples (normal, a limit, a rounding edge) with the arithmetic step by step from the rules. Then run them on the old system, where it can run on data that can be thrown away, and write what it answered beside your number. If it cannot run here, say so: nobody confirmed the page yet.
+8. **Questions.** For each one: what the code shows, why it cannot answer, who may know. A setting in a database is a question until someone reads its value. Put them in the work record.
 
 Business terms that appear for the first time go to `glossary.md` beside the pages: the term, what it means, where it lives in the code, and "to confirm" until a person confirms it.
 

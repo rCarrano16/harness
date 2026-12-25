@@ -2,9 +2,22 @@
 import json
 import os
 import sys
+import unittest
 
 from helpers import FAKE, KIT, hook, sh
 from test_board import Two
+
+
+class Small(unittest.TestCase):
+    def test_help_only_prints_and_does_nothing_else(self):
+        import subprocess, sys
+        from helpers import KIT
+        for script in ("doctor.py", "stage.py"):
+            r = subprocess.run([sys.executable, str(KIT / "scripts" / script), "--help"], capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertIn("python %s" % script, r.stdout)
+            self.assertNotIn("Traceback", r.stderr)
+            self.assertLess(len(r.stdout.splitlines()), 30, script)
 
 
 class Doctor(Two):

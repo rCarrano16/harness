@@ -197,7 +197,7 @@ def load_config(root):
                 if isinstance(cfg.get(k), str) and isinstance(v, str):
                     cfg[k] = v
                 elif k in cfg and isinstance(v, list):
-                    cfg[k] = v if k in ("test_paths", "doc_paths") else cfg[k] + v
+                    cfg[k] = v if k in ("test_paths", "doc_paths", "test_command") else cfg[k] + v
     return cfg
 
 

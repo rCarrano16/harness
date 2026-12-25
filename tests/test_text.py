@@ -32,6 +32,24 @@ class Text(unittest.TestCase):
         self.assertLess(text.index("**Work log:**"), text.index("\n1. "))
         self.assertGreater(text.rindex("**Work log:**"), text.index("delivered PR"))
 
+    def test_closing_writes_the_pages_before_anyone_reads_the_code_and_says_what_comes_after(self):
+        for name in ("end-phase", "end-worktree"):
+            text = (KIT / "skills" / name / "SKILL.md").read_text(encoding="utf-8")
+            with self.subTest(name):
+                self.assertLess(text.index("**Documentation:**"), text.index("**Review:**"))
+        self.assertIn("harness:respond", text[text.index("delivered PR"):])
+
+    def test_the_migration_lane_names_its_tools_and_what_only_a_person_does(self):
+        sys.path.insert(0, str(KIT / "scripts"))
+        import flow
+        rules = flow.lane_rules("migration")
+        for words in ("parity.py", "accepted.json", "templates/cutover.md", "do not write another", "nobody writes", "the user turns it",
+                      "before the switch", "by hand and run on the old system"):
+            with self.subTest(words):
+                self.assertIn(words, rules)
+        page = (KIT / "skills/map/SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("run them on the old system", page)
+
     def test_read_only_agents_have_no_write_tool(self):
         from guard_scope import READ_ONLY
         for f in KIT.glob("agents/*.md"):

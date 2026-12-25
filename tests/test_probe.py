@@ -86,6 +86,114 @@ class Locked(Flow):
         self.flow("red", "--expect", "x should be 2", "--", __import__("sys").executable, "-B", "tests/test_app.py")
         self.assertEqual(self.ask("mcp__files__write_file", path="src/app.py"), "pass")      # code is open now
 
+    def test_the_whole_run_repeats_the_test_of_every_phase_it_closes(self):
+        import json, sys
+        (self.root / ".claude/harness.json").write_text(json.dumps({"deny_paths": [], "test_command": [sys.executable, "-c", "pass"]}), encoding="utf-8")
+        self.phase_done()
+        self.flow("full")                                              # the command of the project does not reach tests/test_app.py
+        self.flow("start", "y is 1")
+        self.write("tests/test_b.py", "import sys; sys.path.insert(0, 'src'); import app; assert app.y == 1, 'y should be 1'")
+        self.flow("red", "--expect", "y should be 1", "--", sys.executable, "-B", "tests/test_b.py")
+        self.write("src/app.py", "x = 3\ny = 1\n")                   # the second phase breaks what the first one proved
+        self.flow("green", "--", sys.executable, "-B", "tests/test_b.py")
+        out = self.no("full")
+        self.assertIn("x is 2", out)
+        self.write("src/app.py", "x = 2\ny = 1\n")
+        self.flow("green", "--", sys.executable, "-B", "tests/test_b.py")
+        self.assertIn("tests/test_app.py", self.flow("full"))          # and it says what it ran besides the command of the project
+
+    def test_the_failure_seen_first_is_shown_to_the_person(self):
+        self.phase_done()
+        self.assertIn("x should be 2", self.flow("status"))
+        out = self.ok("ci_check.py", "block")
+        self.assertIn("seen failing first: x is 2 (x should be 2)", out)
+
+    def test_a_step_of_the_person_runs_alone_in_its_command(self):
+        self.flow("explore", "Fix x", "--lane", "fix")
+        one = 'python flow.py approve "x becomes 2" --risk none'
+        self.assertEqual(self.ask("Bash", command=one), "ask")
+        self.assertEqual(self.ask("Bash", command=one + '; python flow.py start "x is 2"'), "deny")
+        self.assertEqual(self.ask("PowerShell", command=one + '; python flow.py start "x is 2"'), "deny")
+        self.assertEqual(self.ask("Bash", command="cd . && " + one), "ask")
+        import common, phase, shell
+        q = phase.question(shell.commands(one), self.root, common.load_config(self.root))
+        self.assertNotIn("--risk", q)                                  # the question says the risk in words, once
+
+    def test_another_repository_is_not_this_flow(self):
+        other = self.elsewhere()
+        self.flow("explore", "Fix x", "--lane", "fix")
+        self.assertEqual(self.ask("Bash", command="git -C ../elsewhere switch main"), "pass")
+        self.assertEqual(self.ask("Bash", command="git -C %s switch main" % other.as_posix()), "pass")
+        self.assertEqual(self.ask("Bash", command="git switch main"), "ask")
+
+    def elsewhere(self):
+        other = self.dir / "elsewhere"
+        other.mkdir()
+        sh(other, "git", "init", "-q", "-b", "main")
+        sh(other, "git", "-c", "user.name=a", "-c", "user.email=a@example.com", "commit", "-q", "--allow-empty", "-m", "start")
+        sh(other, "git", "switch", "-q", "-c", "feature/y")
+        return other
+
+    def test_writing_in_another_repository_asks_the_person(self):
+        other = self.elsewhere()
+        (self.dir / "plain").mkdir()
+        self.assertEqual(self.ask("Edit", file_path=str(other / "openapi/pricing.yaml")), "ask")
+        self.assertEqual(self.ask("Write", file_path=str(other / "new.md")), "ask")
+        self.assertEqual(self.ask("Write", file_path=str(self.dir / "plain/notes.txt")), "pass")     # no repository: a scratch file
+        self.assertEqual(self.ask("Edit", file_path=str(self.root / "docs/design.md")), "pass")
+        self.assertEqual(self.ask("Edit", file_path=str(other / "x.md"), cwd=other), "pass")         # a session that lives there
+
+    def test_a_refusal_is_kept_in_the_repository_of_the_session(self):
+        import os, pre_tool
+        other = self.elsewhere()
+        os.environ["CLAUDE_PROJECT_DIR"] = str(self.root)
+        self.addCleanup(os.environ.pop, "CLAUDE_PROJECT_DIR", None)
+        pre_tool.keep({"cwd": str(other), "tool_name": "Bash"}, ("deny", "Blocked: kept where the session lives"))
+        pre_tool.keep({"cwd": str(self.dir), "tool_name": "Bash"}, ("deny", "Blocked: from a folder that is no repository"))
+        log = (self.root / ".git/harness/stopped.jsonl").read_text(encoding="utf-8")
+        self.assertIn("kept where the session lives", log)
+        self.assertIn("no repository", log)
+
+    def test_the_reading_lists_no_file_that_is_gone(self):
+        import common, phase
+        self.write("src/gone.py", "y = 1\n")
+        sh(self.root, "git", "add", "-A")
+        sh(self.root, "git", "commit", "-qm", "before")
+        self.phase_done()
+        (self.root / "src/gone.py").unlink()
+        risky = phase.risky(self.root, common.load_config(self.root), phase.load(self.root))
+        self.assertIn("src/app.py", risky)
+        self.assertNotIn("src/gone.py", risky)
+
+    def test_the_push_of_another_repository_says_why_it_asks(self):
+        import phase, pre_tool
+        other = self.elsewhere()
+        phase.save(other, {"task": "t", "lane": "fix", "stage": "closed", "n": 1, "base": "", "closed": {
+            "head": sh(other, "git", "rev-parse", "HEAD").strip(), "print": phase.fingerprint(other, __import__("common").load_config(other))}})
+        r = pre_tool.decide({"tool_name": "Bash", "cwd": str(self.root), "tool_input": {"command": "cd %s && git push -u origin feature/y" % other.as_posix()}})
+        self.assertEqual(r[0], "ask", r)
+        self.assertIn("another repository", r[1])
+        self.assertNotIn("you said something else", r[1])
+
+    def test_a_command_that_ends_in_nothing_does_not_break_the_guard(self):
+        self.assertEqual(self.ask("Bash", command='T=$(mktemp -d); cd "$T"; cat > E2E.cs <<\'E\'\nclass A {}\nE'), "pass")
+        import shell
+        self.assertEqual(shell.program([]), "")
+
+    def test_the_personal_test_command_replaces_the_one_of_the_team(self):
+        import json, common
+        (self.root / ".claude/harness.json").write_text(json.dumps({"deny_paths": [], "test_command": ["a", "b"]}), encoding="utf-8")
+        self.assertEqual(common.load_config(self.root)["test_command"], ["a", "b"])
+        (self.root / ".claude/harness.local.json").write_text(json.dumps({"test_command": ["c"]}), encoding="utf-8")
+        self.assertEqual(common.load_config(self.root)["test_command"], ["c"])
+
+    def test_a_push_before_any_phase_says_where_the_work_is(self):
+        import common, phase
+        self.flow("explore", "Fix x", "--lane", "fix")
+        why = phase.why_not_push(self.root, common.load_config(self.root))
+        self.assertIn("plan", why)
+        self.assertNotIn("not closed", why)
+
     def test_leaving_a_branch_with_an_open_flow_asks(self):
         self.assertEqual(self.ask("Bash", command="git switch -c feature/z"), "pass")
         self.flow("explore", "Fix x", "--lane", "fix")

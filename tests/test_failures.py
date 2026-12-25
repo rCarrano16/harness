@@ -32,6 +32,7 @@ class Failures(unittest.TestCase):
 
     def test_a_log_line_is_not_a_test(self):
         self.assertEqual(phase.failures("ERROR could not reach the queue\nERROR:root:retrying\n"), [])
+        self.assertEqual(phase.failures("ERROR    app.db:db.py:32 Database unavailable: OperationalError\n"), [])     # a log that pytest captured
 
 
 if __name__ == "__main__":

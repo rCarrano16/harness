@@ -19,5 +19,8 @@ def mark(cwd, task, stage):
 
 
 if __name__ == "__main__":
+    if len(sys.argv) != 3 or sys.argv[1].startswith("-"):
+        print(__doc__)
+        sys.exit(0 if sys.argv[1:2] in (["--help"], ["-h"]) else 2)
     mark(".", *sys.argv[1:3])
     print("stage: %s / %s" % tuple(sys.argv[1:3]))
