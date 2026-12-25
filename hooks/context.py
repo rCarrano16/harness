@@ -9,7 +9,7 @@ sys.path.insert(0, str(Path(__file__).parent / "lib"))
 import board
 import phase
 import record
-from common import emit, fired, git, load_config, matches, read_input, repo_root, state_dir
+from common import emit, fired, git, is_doc, load_config, matches, read_input, repo_root, state_dir
 
 STALE = 900                                    # seconds of code changes the record may lag behind
 
@@ -57,7 +57,7 @@ def alive(data, root):
 def record_note(root, cfg, me, work):
     if matches(me, cfg["protected_branches"]):
         return ""
-    code = [Path(root) / f for f in board.dirty(root) if not matches(f, cfg["doc_paths"]) and not f.startswith(".claude/")]
+    code = [Path(root) / f for f in board.dirty(root) if not is_doc(f, cfg) and not f.startswith(".claude/")]
     newest = max((f.stat().st_mtime for f in code if f.is_file()), default=0)
     if newest and not work.is_file():
         return "Code changed on '%s' and it has no work record. Start one (skill harness:record)." % me

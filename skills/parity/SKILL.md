@@ -14,6 +14,6 @@ Calculation: $ARGUMENTS
 4. `parity old <folder> --source <files of the old code> -- <runner>`. When the old code changes, record again: until the switch, both sides live. Work out three answers by hand before you look. A "weak" field needs another case.
 5. **New side.** A second runner calls the public function of the new code. `parity compare <folder> -- <runner>` is the failing test of the phase, and later the green one. It needs no old system, so it also runs in the pipeline.
 6. **Each difference** has one of two ends: fix the new code, or the user accepts it, with the reason, in `accepted.json`. Writing there puts the question on their screen. A bug of the old system is kept until the user decides otherwise.
-7. **Does it catch errors?** Break one rule of the new code on purpose, see the comparison fail, and undo it.
+7. **Does it catch errors?** Until `compare` has shown a difference once, an equal run fails with "NOT A PROOF YET". If no real difference appeared, break one rule of the new code on purpose, see the comparison fail, and undo it. Keep the `caught.json` it writes with the cases; never write that file yourself.
 
 Report: how many cases, which rules they cover, the differences and who decided them, and what is still unproven.

@@ -10,6 +10,8 @@ review, a person's reading) is shown as declared. It informs: the exit code is 0
 The test command is the one that accepts files at the end (`python -m pytest`); without one, `test_command` of the repository is used.
 """
 import argparse
+import json
+import os
 import re
 import shutil
 import subprocess
@@ -42,9 +44,18 @@ def block(root):
     rv = st.get("review") or {}
     risk = phase.risky(root, cfg, st)
     seen = ["seen failing first: %s (%s)" % (p["phase"], p["expect"]) for p in st.get("proofs", []) if p.get("expect")]
+    late = phase.unread(root, cfg, st)
+    after = ["changed after the reading: %s" % ", ".join(late[:20])] if late else []
+    for d in sorted({os.path.dirname(f) for f in phase.changed(root, st["base"], cfg)}):       # a comparison with the old system
+        if os.path.isfile(os.path.join(str(root), d, "old.jsonl")):
+            try:
+                c = json.loads(Path(root, d, "caught.json").read_text(encoding="utf-8"))
+                after.append("parity %s seen catching: %s, %s cases, %s" % (d, c.get("when", "no date"), c.get("cases", "?"), str(c.get("first", "nothing said"))[:160]))
+            except (OSError, ValueError):
+                after.append("parity %s seen catching: never" % d)
     return "\n".join(["<!-- harness-evidence", "lane: %s" % st.get("lane"), "test-first: %s" % proof.get(st.get("proof"), "unknown"), *seen,
                       "review: %s" % (rv.get("verdict") or "none"), "risk: %s" % (st.get("worst") or rv.get("risk") or st.get("risk") or "none"),
-                      "human-read: %s" % ("yes" if st.get("human_read") else "not needed" if not risk else "no"), "-->"])
+                      "human-read: %s" % ("yes" if st.get("human_read") else "not needed" if not risk else "no"), *after, "-->"])
 
 
 def run_at(root, commit, files, tests, cmd):
@@ -120,6 +131,10 @@ def check(a):
     else:
         for k in ("lane", "test-first", "review", "risk", "human-read"):
             out.append("- %s: %s (declared, not checked here)" % (k, said.get(k, "not said")))
+        for k in sorted(k for k in said if k.startswith("parity ")):
+            out.append("- %s: %s (declared, not checked here)" % (k, said[k]))
+        if said.get("changed after the reading"):
+            out.append("- documents changed after the person's reading, which nobody is said to have read: %s" % said["changed after the reading"])
         if risk and said.get("risk", "none") not in RISK:
             wrong.append("it declares risk '%s', and files of money, imports or security changed" % said.get("risk", "none"))
         if (risk or said.get("risk") in RISK) and not said.get("human-read", "").startswith("yes"):

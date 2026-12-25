@@ -14,7 +14,7 @@ import time
 from pathlib import Path
 
 import record
-from common import GENERATED, git, in_agent, matches, state_dir
+from common import GENERATED, git, in_agent, is_doc, matches, state_dir
 
 PROOFS = ("test", "baseline", "check")
 LANES = {"fix": "test", "feature": "test", "refactor": "baseline", "migration": "test", "research": "check", "trivial": "check"}
@@ -44,7 +44,7 @@ def ours(rel):
 
 
 def is_code(rel, cfg):
-    return not (ours(rel) or matches(rel, cfg["doc_paths"]) or matches(rel, cfg["test_paths"]))
+    return not (ours(rel) or is_doc(rel, cfg) or matches(rel, cfg["test_paths"]))
 
 
 def _tree(root, commit=None):
@@ -81,7 +81,7 @@ def _hash(entries):
 
 def fingerprint(root, cfg, commit=None):
     """Code and tests, not documents: fixing a page does not void the tests or the review."""
-    return _hash({f: b for f, b in _tree(root, commit).items() if not ours(f) and not matches(f, cfg["doc_paths"])})
+    return _hash({f: b for f, b in _tree(root, commit).items() if not ours(f) and not is_doc(f, cfg)})
 
 
 def tests_print(root, cfg):
@@ -206,8 +206,20 @@ def risky(root, cfg, st):
     """Changed files a person reads line by line. The plan or the reviewer says the work touches money, imports or
     security: all its code. Nobody said it does not: all its code too. In any case, the files whose name says it."""
     said = {st.get("risk") or "unknown", (st.get("review") or {}).get("risk") or "unknown", st.get("worst") or "none"}
-    return [f for f in changed(root, st["base"], cfg) if not matches(f, cfg["doc_paths"]) and os.path.exists(os.path.join(str(root), f))
+    return [f for f in changed(root, st["base"], cfg) if not is_doc(f, cfg) and os.path.exists(os.path.join(str(root), f))
             and (matches(f, cfg["risk_paths"]) or said != {"none"} and is_code(f, cfg))]
+
+
+def docs_now(root, cfg, st):
+    """{document this work changed: its content}. The reading of the person keeps it, to say later what came after."""
+    tree = _tree(root)
+    return {f: tree.get(f, "") for f in changed(root, st["base"], cfg) if is_doc(f, cfg)}
+
+
+def unread(root, cfg, st):
+    """Documents changed after the person's reading. Nothing stops for them: whoever reviews sees the list."""
+    seen = (st.get("human_read") or {}).get("docs")
+    return [] if seen is None else sorted(f for f, b in docs_now(root, cfg, st).items() if seen.get(f) != b)
 
 
 def has_record(root, cfg):

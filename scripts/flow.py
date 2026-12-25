@@ -235,7 +235,7 @@ def main():
     elif a.step == "no-test":
         need(st, "build").update(proof="check", no_test=text)
     elif a.step == "human-read":
-        need(st, "build")["human_read"] = stamp()
+        need(st, "build")["human_read"] = stamp(docs=phase.docs_now(root, cfg, st))
     elif a.step == "dismiss":
         need(st, "build")["dismissed"] = stamp(text=text)
     elif a.step == "docs-ok":
@@ -247,6 +247,9 @@ def main():
         if left:
             raise SystemExit("not closed. Missing:\n- " + "\n- ".join(left))
         st.update(stage="closed", closed=stamp(head=head))
+        late = phase.unread(root, cfg, st)
+        if late:
+            print("changed after the user's reading, and not read by them: %s. Say so to the user" % ", ".join(late[:10]))
     elif a.step == "drop":
         phase._file(root).unlink(missing_ok=True)
         return print("the flow of this branch is gone; the code is as it was")

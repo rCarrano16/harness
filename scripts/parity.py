@@ -10,6 +10,8 @@ With --source, the old code is remembered: when it changes on this machine, comp
 Each command reads those lines on its standard input and writes one line per case: {"id": "...", "out": {...}} or
 {"id": "...", "error": "<kind>"}. Amounts go as text ("10.50"), so nothing is lost on the way.
 <folder>/accepted.json lists the differences a person accepted: [{"id", "field", "old", "new", "why", "who"}]
+<folder>/caught.json is written by the first compare that shows a difference. Until it exists, an equal compare fails:
+a comparison never seen catching an error proves nothing.
 """
 import csv
 import hashlib
@@ -188,6 +190,14 @@ def main():
         if n not in used:
             print("accepted but no longer happens: %s | %s. Remove it" % (x["id"], x["field"]))
     print("%d cases: %d equal, %d differences accepted, %d open" % (len(cases), equal, len(used), len(diffs)))
+    caught = folder / "caught.json"
+    if diffs or used:
+        if not caught.is_file():      # the first difference this comparison ever showed: from here on, an equal run means something
+            caught.write_text(json.dumps({"when": time.strftime("%Y-%m-%d"), "cases": len(cases), "first": (diffs or ["an accepted difference"])[0]}, indent=1) + "\n", encoding="utf-8")
+    elif not caught.is_file():
+        print("NOT A PROOF YET: this comparison was never seen showing a difference, so nobody knows that it can. Break one rule "
+              "of the new code on purpose, run it again to see it fail, and undo it. That run writes caught.json; keep it with the cases")
+        sys.exit(1)
     sys.exit(1 if diffs or len(used) < len(accepted) else 0)
 
 

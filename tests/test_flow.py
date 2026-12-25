@@ -46,6 +46,36 @@ class Flow(Two):
         out = self.ok("ci_check.py", "block")
         for line in ("<!-- harness-evidence", "lane: fix", "test-first: seen failing", "review: ok", "risk: money", "human-read: no", "-->"):
             self.assertIn(line, out)
+        self.assertNotIn("parity", out)
+        (self.root / "tests/parity/offer").mkdir(parents=True)
+        self.write("tests/parity/offer/old.jsonl", "{}\n")
+        self.assertIn("parity tests/parity/offer seen catching: never", self.ok("ci_check.py", "block"))
+        self.write("tests/parity/offer/caught.json", '{"when": "2030-01-02", "cases": 9, "first": "a | v | old 1 | new 2"}')
+        self.assertIn("parity tests/parity/offer seen catching: 2030-01-02, 9 cases, a | v | old 1 | new 2", self.ok("ci_check.py", "block"))
+
+    def test_a_page_after_the_reading_is_listed_and_a_script_in_the_docs_folder_voids_it(self):
+        self.phase_done()
+        (self.root / "docs").mkdir(exist_ok=True)
+        self.write("docs/guide.md", "how it works\n")
+        self.review("RISK: money\nVERDICT: ok")
+        self.flow("human-read")
+        self.write("docs/guide.md", "how it works now\n")          # a page: tests, review and reading still stand
+        self.write("docs/decision.md", "why\n")
+        out = self.flow("close")
+        self.assertIn("changed after the user's reading", out)
+        self.assertIn("docs/decision.md, docs/guide.md", out)
+        self.assertIn("changed after the reading: docs/decision.md, docs/guide.md", self.ok("ci_check.py", "block"))
+        self.flow("start", "a script kept with the pages", "--proof", "check")
+        self.flow("check", "looked at it")
+        self.review("RISK: money\nVERDICT: ok")
+        self.flow("human-read")
+        for name in ("docs/fix.sql", "docs/contract.yaml", "docs/tool.py"):     # not prose: code, wherever it is kept
+            self.write(name, "x\n")
+            left = self.no("close")
+            self.assertIn("independent review", left, name)
+            self.assertIn("line by line reading", left, name)
+            (self.root / name).unlink()
+        self.flow("close")
 
     def test_no_flow_no_opinion(self):
         self.assertEqual(self.edit(), "pass")

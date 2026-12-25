@@ -249,6 +249,18 @@ def relative(full, root):
     return full
 
 
+PROSE = ("md", "markdown", "rst", "adoc", "png", "jpg", "jpeg", "gif", "svg", "webp", "pdf", "drawio", "mmd", "puml")
+
+
+def is_doc(rel, cfg):
+    """A document: a file doc_paths names, or prose and pictures in a folder it names. A script, a query or a contract
+    kept in a folder of documents is code: it is tested, reviewed and read like the rest. A pattern names a folder when
+    its last part is only wildcards (docs/**, docs/*, wiki/**/*.*); with any letter there (*.md, openapi*.yaml) it names files."""
+    name = rel.replace("\\", "/").rsplit("/", 1)[-1].lower()
+    prose = "." in name and name.rsplit(".", 1)[-1] in PROSE
+    return any(matches(rel, [p]) and (prose or re.sub(r"\[[^\]]*\]|[*.?]", "", p.replace("\\", "/").rsplit("/", 1)[-1]) != "") for p in cfg["doc_paths"])
+
+
 def matches(rel, patterns):
     """gitignore-like: a pattern without a slash matches the file name at any depth."""
     rel = rel.replace("\\", "/").lower()

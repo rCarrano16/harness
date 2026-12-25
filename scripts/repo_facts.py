@@ -8,7 +8,7 @@ from collections import Counter
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "hooks" / "lib"))
-from common import DEFAULTS, GENERATED, git, load_config, matches, repo_root
+from common import DEFAULTS, GENERATED, git, is_doc, load_config, matches, repo_root
 from secrets_rules import redact
 
 WHOLE = ["readme*", "*.sln", "pyproject.toml", "requirements*.txt", "package.json", "global.json", "makefile", "justfile", "tox.ini", "pytest.ini",
@@ -45,7 +45,7 @@ def main():
         text = raw.decode("utf-16" if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8", "replace")
         if matches(f, WHOLE):
             read.append((f, redact(text)[0]))
-        elif not matches(f, cfg["doc_paths"]):
+        elif not is_doc(f, cfg):
             for name, rx in SIGNS:
                 m = re.search(rx, text)
                 if m:

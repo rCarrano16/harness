@@ -62,10 +62,14 @@ class Parity(Folder):
     def test_equal_and_different(self):
         same = '{"id": c["id"], "out": {"v": c["in"]["v"]}}'
         self.assertEqual(self.side("old", same)[0], 0)
-        self.assertEqual(self.side("compare", '{"id": c["id"], "out": {"v": c["in"]["v"].rstrip("0")}}')[0], 0)     # 1.5 is 1.50
+        code, out = self.side("compare", same)
+        self.assertEqual(code, 1)                           # equal, and never seen catching an error: not a proof yet
+        self.assertIn("NOT A PROOF YET", out)
         code, out = self.side("compare", '{"id": c["id"], "out": {"v": "1.51" if c["id"] == "a" else "2"}}')
         self.assertEqual(code, 1)
         self.assertIn("a | v | old 1.50 | new 1.51 | normal", out)
+        self.assertIn("1.51", json.loads((self.dir / "caught.json").read_text())["first"])
+        self.assertEqual(self.side("compare", '{"id": c["id"], "out": {"v": c["in"]["v"].rstrip("0")}}')[0], 0)     # 1.5 is 1.50
         self.assertEqual(self.side("compare", '{"id": c["id"], "out": {"v": c["in"]["v"], "more": None}}')[0], 1)
         self.assertEqual(self.side("compare", '{"id": c["id"], "error": "ValueError"}')[0], 1)
 
@@ -97,6 +101,7 @@ class Parity(Folder):
         (self.dir / "cases.jsonl").unlink()
         both = '{"id": c["id"], "out": c["in"]}'
         (self.dir / "cases.csv").write_text('\ufeffid;why;v;paid;note\r\na;normal;1.50;["2", "3"];\r\n', encoding="utf-8")      # as a spreadsheet saves it here
+        (self.dir / "caught.json").write_text("{}")
         self.assertEqual(self.side("old", both)[0], 0)
         self.assertEqual(json.loads((self.dir / "old.jsonl").read_text().splitlines()[1])["out"], {"v": "1.50", "paid": ["2", "3"], "note": None})
         self.assertEqual(self.side("compare", both)[0], 0)
@@ -107,6 +112,7 @@ class Parity(Folder):
         (self.dir / "side.py").write_text(ECHO % '{"id": c["id"], "out": c["in"]}')
         (self.dir / "rule.sql").write_text("a\n")
         run = lambda *a: self.run_("parity.py", *a, "--", sys.executable, "side.py")
+        (self.dir / "caught.json").write_text("{}")
         self.assertEqual(run("old", ".", "--source", "rule.sql")[0], 0)
         self.assertEqual(run("compare", ".")[0], 0)
         (self.dir / "rule.sql").write_text("b\n")

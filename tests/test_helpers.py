@@ -244,3 +244,19 @@ class Facts(Two):
         self.assertIn("## File README.md", out)
         self.assertNotIn("Sup3r", out)
         self.assertRegex(out, r"blocked for the assistant: .*data/real.py")
+
+
+class Documents(unittest.TestCase):
+    def test_a_folder_of_documents_holds_prose_however_the_pattern_is_written(self):
+        sys.path.insert(0, str(KIT / "hooks" / "lib"))
+        from common import DEFAULTS, is_doc
+        for pats in (DEFAULTS["doc_paths"], ["docs/*"], ["docs/**/*"], ["docs/**/*.*"], ["**/docs/**"], ["docs\\**"], ["docs/[a-z]*", "docs/*/[a-z]*"]):
+            cfg = {"doc_paths": pats}
+            for f in ("docs/x.sql", "docs/a/x.sql", "docs/requirements.txt", "docs/CMakeLists.txt", "docs/Makefile", "docs/c.yaml", "docs/.env"):
+                self.assertFalse(is_doc(f, cfg), (pats, f))
+            self.assertTrue(is_doc("docs/a/x.md", cfg), pats)
+        self.assertTrue(is_doc("docs/a/pic.svg", {"doc_paths": ["docs/**"]}))
+        named = {"doc_paths": ["**/openapi*.yaml", "docs/notes.txt", "*.md"]}       # a file the team named is a document
+        for f in ("api/openapi-v2.yaml", "docs/notes.txt", "src/README.md"):
+            self.assertTrue(is_doc(f, named), f)
+        self.assertFalse(is_doc("docs/other.txt", named))
