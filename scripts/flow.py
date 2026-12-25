@@ -21,6 +21,7 @@
   flow.py drop                                   the person's step, except for research
 """
 import argparse
+import json
 import os
 import shutil
 import subprocess
@@ -36,6 +37,9 @@ from secrets_rules import redact
 from stage import mark
 
 
+NOW = {}
+
+
 def run(cmd, quiet=False):
     """Run the test command as given; show the end of its output and return (code, text)."""
     if not cmd:
@@ -45,6 +49,15 @@ def run(cmd, quiet=False):
         raise SystemExit("command not found: %s" % cmd[0])
     r = subprocess.run([exe, *cmd[1:]], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     text = redact(r.stdout.decode("utf-8", "replace"))[0]
+    if NOW.get("root"):                  # for the status line: the last time tests ran through the flow, and what they said
+        try:
+            n = phase.counts(text)
+            if n and bool(r.returncode) != bool(n[1]):      # never "0 failed" on a run that failed, nor failures on one that passed
+                n = None
+            phase.tests_file(NOW["root"]).write_text(json.dumps(
+                {"ts": time.time(), "step": NOW["step"], "code": r.returncode, "passed": n and n[0], "failed": n and n[1]}), encoding="utf-8")
+        except OSError:
+            pass
     if not quiet:
         print("\n".join(text.splitlines()[-60:]))
         print("exit code: %d" % r.returncode)
@@ -101,6 +114,7 @@ def main():
     cwd, root = os.getcwd(), repo_root(".")
     cfg, st, text, now = load_config(root), phase.load(root), " ".join(a.text), time.time()
     head = (git(root, "rev-parse", "HEAD") or "").strip()
+    NOW.update(root=root, step=a.step)
     stamp = lambda **kw: dict({"print": phase.fingerprint(root, cfg), "ts": now}, **kw)
 
     def untouched():

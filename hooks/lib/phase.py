@@ -25,6 +25,12 @@ def _file(root, name=None):
     return state_dir(root) / "phase" / (re.sub(r"[^\w.-]+", "-", name) + "-" + hashlib.sha1(name.encode()).hexdigest()[:6] + ".json")
 
 
+def tests_file(root):
+    """The last run of tests through the flow on this branch, for the status line."""
+    f = _file(root)
+    return f.with_name(f.stem + ".tests")
+
+
 def load(root, name=None):
     f = _file(root, name)
     return json.loads(f.read_text(encoding="utf-8")) if f.is_file() else None
@@ -150,6 +156,8 @@ def wrote(root, rel, cfg):
     if st and st["stage"] == "build" and not st.get("wrote") and not os.path.isabs(rel) and is_code(rel, cfg):
         st["wrote"] = True
         save(root, st)
+    if not os.path.isabs(rel) and not ours(rel) and not is_doc(rel, cfg) and tests_file(root).is_file():
+        tests_file(root).with_suffix(".edit").write_text("", encoding="utf-8")       # the status line: code changed after the last tests
 
 
 def reviewed(root, cfg, report):
@@ -322,6 +330,35 @@ def question(commands, root, cfg):
 # An ERROR with no colon counts only when a test id or a path follows: the rest is a line of some log.
 FAILED = re.compile(r"^\s*(?:(?:FAILED|FAIL)\s+|ERROR\s+(?!\S+:\S+:\d+\s)(?=\S*(?:::|[/\\]|\.py\b))|(?:FAIL|ERROR):\s+|Failed\s+|[\u2715\u00d7]\s+)"
                     r"(.+?)(?:\s+-\s.*|\s+\[.*|\s+\(\d[\d.]*\s*m?s\))?\s*$", re.M)
+
+
+DOTNET = re.compile(r"(?:Failed|Com falha):\s*(\d+),\s*(?:Passed|Aprovado):\s*(\d+)")          # one line per test project
+DOTNET_ALL = re.compile(r"Test summary: total: \d+[,;] failed: (\d+)[,;] succeeded: (\d+)")     # the newer logger: the whole run
+JEST = re.compile(r"^Tests:\s+(?:(\d+) failed, )?(?:\d+ skipped, )?(?:(\d+) passed, )?\d+ total", re.M)
+PYTEST = re.compile(r"^(?:=+ )?((?:\d+ [a-z]+(?: [a-z]+)?(?:, )?)+) in [\d.]+s", re.M)                      # with -q there is no row of =
+UNITTEST = re.compile(r"^Ran (\d+) tests? in .*?^(?:OK|FAILED)(?: \(([^)]*)\))?", re.M | re.S)
+
+
+def counts(text):
+    """(passed, failed) as the test runner said them, or None when the output has no summary this reads.
+    A solution with several test projects prints one summary each: they are added."""
+    num = lambda rx, s: sum(int(n) for n in re.findall(rx, s))
+    whole = DOTNET_ALL.findall(text)
+    if whole:
+        return int(whole[-1][1]), int(whole[-1][0])
+    each = DOTNET.findall(text)
+    if each:
+        return sum(int(p) for _, p in each), sum(int(f) for f, _ in each)
+    best = []
+    for m in JEST.finditer(text):
+        best.append((m.start(), (int(m.group(2) or 0), int(m.group(1) or 0))))
+    for m in PYTEST.finditer(text):
+        if re.search(r"\b(?:passed|failed|errors?)\b", m.group(1)):
+            best.append((m.start(), (num(r"(\d+) passed", m.group(1)), num(r"(\d+) (?:failed|errors?)", m.group(1)))))
+    for m in UNITTEST.finditer(text):
+        bad = num(r"(?:failures|errors)=(\d+)", m.group(2) or "")
+        best.append((m.start(), (int(m.group(1)) - bad - num(r"skipped=(\d+)", m.group(2) or ""), bad)))
+    return max(best)[1] if best else None
 
 
 def failures(text):

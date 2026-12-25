@@ -222,6 +222,34 @@ class StatusLine(Two):
         self.assertEqual(r, "feature/x | explore | $1.23 | context 42%")
         self.assertEqual(sh_in(self.other, {"cwd": str(self.other), "context_window": {"used_percentage": None}}), "feature/y")
 
+    def test_the_line_says_when_the_flow_last_ran_tests_and_what_they_said(self):
+        (self.root / "t.py").write_text("import unittest\nclass T(unittest.TestCase):\n    def test_a(self): pass\n    def test_b(self): self.fail('x')\n")
+        self.ok("flow.py", "explore", "Fix x", "--lane", "fix")
+        self.ok("flow.py", "approve", "x", "--risk", "none")
+        self.ok("flow.py", "start", "x is 2")
+        self.ok("flow.py", "red", "--expect", "x", "--", sys.executable, "-B", "-m", "unittest", "t")
+        line = sh_in(self.root, {"cwd": str(self.root)})
+        self.assertRegex(line, r"\| tests \d\d:\d\d \(red\): 1 passed, 1 failed, as the test of the phase must before the code$")
+        (self.root / "none.py").write_text("print('x. Passed! - Failed: 0, Passed: 10'); raise SystemExit(1)\n")
+        self.ok("flow.py", "red", "--expect", "x", "--", sys.executable, "-B", "none.py")
+        self.assertRegex(sh_in(self.root, {"cwd": str(self.root)}), r"\(red\): failed, as")     # it failed: never "0 failed"
+        self.assertNotIn("tests", sh_in(self.other, {"cwd": str(self.other)}))       # another branch, another worktree: not its tests
+        self.assertEqual(self.ask("Edit", file_path=str(self.root / "src/app.py")), "pass")
+        self.assertTrue(sh_in(self.root, {"cwd": str(self.root)}).endswith(", code changed since"))
+        f = next((self.root / ".git/harness/phase").glob("*.tests"))
+        f.write_text(json.dumps(dict(json.loads(f.read_text()), ts=86400 * 400, code=1, passed=None, failed=None)))     # an old run, no summary read
+        self.assertRegex(sh_in(self.root, {"cwd": str(self.root)}), r"tests \d\d \w+ \d\d:\d\d \(red\): failed")
+        sys.path.insert(0, str(KIT / "hooks" / "lib"))
+        import phase
+        for text, want in (("== 3 failed, 41 passed, 1 skipped in 0.52s ==", (41, 3)), ("== 1 failed, 2 passed, 1 error in 3s ==", (2, 2)),
+                           ("Ran 3 tests in 0.1s\n\nOK (skipped=1)", (2, 0)), ("Ran 9 tests in 0.2s\n\nFAILED (failures=2, errors=1)", (6, 3)),
+                           ("Failed!  - Failed:     2, Passed:    10, Skipped: 0, Total: 12", (10, 2)), ("Tests:       1 failed, 5 passed, 6 total", (5, 1)),
+                           ("Failed! - Failed: 3, Passed: 5\nPassed! - Failed: 0, Passed: 10", (15, 3)),      # two test projects: added
+                           ("68 passed, 1 skipped in 4.2s", (68, 0)), ("68 passed, 1 skipped, 12 subtests passed in 434.40s (0:07:14)", (68, 0)), ("Test summary: total: 41, failed: 2, succeeded: 39, skipped: 0", (39, 2)),
+                           ("Aprovado! - Com falha:     0, Aprovado:    41, Ignorado: 0", (41, 0)), ("took 3 seconds in 4.2s", None),
+                           ("AssertionError: x should be 2", None)):
+            self.assertEqual(phase.counts(text), want, text)
+
 
 def sh_in(cwd, data):
     import subprocess
