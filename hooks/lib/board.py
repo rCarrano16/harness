@@ -95,6 +95,15 @@ def refresh(cwd, cfg):
     return others
 
 
+def conflict(cwd):
+    """For the status line: (files changed here and in another worktree, when that was seen). Only reads what refresh() kept."""
+    f = state_dir(cwd) / "board" / "overlap" / _slug(here(cwd))
+    if not f.is_file():
+        return [], 0
+    both = [(x, o["branch"]) for o in json.loads(f.read_text(encoding="utf-8")) if Path(o["path"]).is_dir() for x in o["both"]]
+    return both, f.stat().st_mtime
+
+
 def taken_by(cwd, rel):
     """Branches that changed this file while this one did not. Empty once the person let the edit through."""
     d = state_dir(cwd) / "board" / "overlap"

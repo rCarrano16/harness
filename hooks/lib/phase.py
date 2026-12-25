@@ -31,6 +31,24 @@ def tests_file(root):
     return f.with_name(f.stem + ".tests")
 
 
+def left_file(root):
+    """What is left to close, as of the last step of the flow, for the status line."""
+    return tests_file(root).with_suffix(".left")
+
+
+def note_left(root, cfg, st):
+    """Counted when a step runs, because the status line must not compute. The reading is the person's turn only once the review is over."""
+    if st["stage"] != "build":
+        return left_file(root).unlink(missing_ok=True)
+    try:
+        now, rv = fingerprint(root, cfg), st.get("review") or {}
+        turn = rv.get("print") == now and (rv["verdict"] == "ok" or (st.get("dismissed") or {}).get("print") == now)
+        read = risky(root, cfg, st) if turn and (st.get("human_read") or {}).get("print") != now else []
+        left_file(root).write_text(json.dumps({"ts": time.time(), "left": len(missing(root, cfg, st)), "read": len(read)}), encoding="utf-8")
+    except Exception:                        # for show only: the step that just ended is saved, and must not look failed
+        left_file(root).unlink(missing_ok=True)
+
+
 def load(root, name=None):
     f = _file(root, name)
     return json.loads(f.read_text(encoding="utf-8")) if f.is_file() else None
@@ -156,8 +174,8 @@ def wrote(root, rel, cfg):
     if st and st["stage"] == "build" and not st.get("wrote") and not os.path.isabs(rel) and is_code(rel, cfg):
         st["wrote"] = True
         save(root, st)
-    if not os.path.isabs(rel) and not ours(rel) and not is_doc(rel, cfg) and tests_file(root).is_file():
-        tests_file(root).with_suffix(".edit").write_text("", encoding="utf-8")       # the status line: code changed after the last tests
+    if not os.path.isabs(rel) and not ours(rel) and not is_doc(rel, cfg) and (tests_file(root).is_file() or left_file(root).is_file()):
+        tests_file(root).with_suffix(".edit").write_text("", encoding="utf-8")       # the status line: code changed after the last step
 
 
 def reviewed(root, cfg, report):
@@ -171,6 +189,7 @@ def reviewed(root, cfg, report):
             st["worst"] = said
         st["review"] = {"risk": said, "print": fingerprint(root, cfg), "verdict": found[-1].lower() if found else "missing", "ts": time.time()}
         save(root, st)
+        note_left(root, cfg, st)
 
 
 def _header(f):

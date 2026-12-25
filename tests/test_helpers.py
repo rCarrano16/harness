@@ -250,6 +250,66 @@ class StatusLine(Two):
                            ("AssertionError: x should be 2", None)):
             self.assertEqual(phase.counts(text), want, text)
 
+    def test_the_line_shows_what_waits_for_the_person_and_only_while_it_holds(self):
+        bar = lambda cwd=None: sh_in(cwd or self.root, {"cwd": str(cwd or self.root)})
+
+        def review(text):
+            who = {"agent_id": "r1", "agent_type": "harness:reviewer", "session_id": "s", "cwd": str(self.root)}
+            hook("subagent.py", dict(who, hook_event_name="SubagentStart"))
+            hook("subagent.py", dict(who, hook_event_name="SubagentStop", last_assistant_message=text))
+
+        self.ok("work_record.py", "start", "Fix x", "--what", "x")
+        self.ok("flow.py", "explore", "Fix x", "--lane", "fix")
+        self.assertNotIn("risk", bar())                                       # nobody was asked yet
+        self.ok("flow.py", "approve", "x", "--risk", "none")
+        self.assertTrue(bar().endswith("| approved"), bar())                  # no risk, nothing to say
+        self.ok("flow.py", "start", "x is 2")
+        self.assertRegex(bar(), r"\| \d left to close$")
+        (self.root / "tests").mkdir(exist_ok=True)
+        self.assertEqual(self.ask("Write", file_path=str(self.root / "tests/test_x.py"), content="x"), "pass")
+        self.assertNotIn("left", bar())                                       # edited before any test ran: the number is of other code
+        (self.root / "tests/test_x.py").write_text("raise SystemExit('x' if '2' not in open('src/app.py').read() else 0)\n")
+        run = (sys.executable, "-B", "tests/test_x.py")
+        self.ok("flow.py", "red", "--expect", "x", "--", *run)
+        self.assertRegex(bar(), r"\| \d left to close \| tests")
+        (self.root / "src/app.py").write_text("x = 2\n")
+        self.ok("flow.py", "green", "--", *run)
+        self.assertNotIn("YOUR READING", bar())                               # the review comes first
+        review("RISK: money\nVERDICT: fix")
+        self.assertIn("| risk: money | 2 left to close |", bar())
+        self.assertNotIn("YOUR READING", bar())
+        review("VERDICT: ok")
+        self.assertIn("risk: money, not said by the review", bar())
+        review("RISK: money\nVERDICT: ok")
+        self.assertRegex(bar(), r"\| phase 1: x is 2 \| YOUR READING: \d files? \| risk: money \| 1 left to close \| tests")
+        self.assertIn("YOUR READING", bar())
+        self.ok("flow.py", "human-read")
+        self.assertIn("| risk: money | ready to close |", bar())
+        self.assertNotIn("YOUR READING", bar())
+        self.ok("flow.py", "close")
+        for word in ("risk", "close |", "READING"):
+            self.assertNotIn(word, bar())
+        self.assertIn("tests", bar())
+        self.ok("flow.py", "drop")
+        self.assertEqual(bar(), "feature/x")                                  # nothing of a flow that is gone
+
+    def test_a_conflict_is_loud_while_fresh_and_goes_when_it_is_over(self):
+        self.ok("flow.py", "explore", "Fix x", "--lane", "fix")
+        self.ok("flow.py", "approve", "x", "--risk", "none")
+        was = (self.other / "src/app.py").read_text()
+        for tree in (self.root, self.other):
+            (tree / "src/app.py").write_text("x = 3\n")
+        bar = lambda: sh_in(self.root, {"cwd": str(self.root)})
+        self.assertNotIn("CONFLICT", bar())                                   # the line only reads: the board has not looked yet
+        self.prompt()
+        self.assertIn("| CONFLICT: src/app.py also changed in feature/y", bar())
+        f = next((self.root / ".git/harness/board/overlap").glob("feature-x*"))
+        os.utime(f, (f.stat().st_atime, f.stat().st_mtime - 1000))
+        self.assertRegex(bar(), r"\| conflict at \d\d:\d\d: src/app.py also")
+        (self.other / "src/app.py").write_text(was)
+        self.prompt()                                                         # the next message of the person
+        self.assertNotIn("onflict", bar().replace("CONFLICT", "conflict"))
+
 
 def sh_in(cwd, data):
     import subprocess

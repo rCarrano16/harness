@@ -122,6 +122,8 @@ def main():
             raise SystemExit("code changed in this phase before its test ran. Restore it, run this step, then change it again")
 
     if a.step == "status":
+        if st:
+            phase.note_left(root, cfg, st)
         return status(root, cfg, st)
     if a.step in ("explore", "approve", "start", "check", "no-test", "accept-tests", "dismiss") and not text:
         raise SystemExit("%s needs a text" % a.step)
@@ -266,8 +268,11 @@ def main():
             print("changed after the user's reading, and not read by them: %s. Say so to the user" % ", ".join(late[:10]))
     elif a.step == "drop":
         phase._file(root).unlink(missing_ok=True)
+        for kind in (".tests", ".left", ".edit"):          # what the status line shows of this flow
+            phase.tests_file(root).with_suffix(kind).unlink(missing_ok=True)
         return print("the flow of this branch is gone; the code is as it was")
     phase.save(root, st)
+    phase.note_left(root, cfg, st)
     if a.step in ("explore", "approve", "start", "close") and session_id():
         mark(cwd, st["task"], {"explore": "explore", "approve": "plan", "start": "build", "close": "closed"}[a.step])
     print("ok: %s" % a.step)
