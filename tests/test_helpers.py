@@ -2,6 +2,7 @@
 import json
 import os
 import sys
+import time
 import unittest
 
 from helpers import FAKE, KIT, hook, sh
@@ -219,7 +220,10 @@ class StatusLine(Two):
     def test_line(self):
         self.ok("flow.py", "explore", "Fix x", "--lane", "fix")
         r = sh_in(self.root, {"cwd": str(self.root), "cost": {"total_cost_usd": 1.234}, "context_window": {"used_percentage": 41.6}})
-        self.assertEqual(r, "feature/x | explore | $1.23 | context 42%")
+        self.assertEqual(r, "feature/x | explore")
+        r = sh_in(self.root, {"cwd": str(self.root), "cost": {"total_cost_usd": 1.234}, "context_window": {"used_percentage": 41.6}}, rows=3)
+        self.assertRegex(r, r"\ncontext 42% \| ~\$1\.23 \| (RAM [\d.]+ of [\d.]+ GB \| )?disk \d+ GB free$")
+        self.assertIn("\x1b[0;36mfeature/x\x1b[0m", sh_in(self.root, {"cwd": str(self.root)}, color=True))
         self.assertEqual(sh_in(self.other, {"cwd": str(self.other), "context_window": {"used_percentage": None}}), "feature/y")
 
     def test_the_line_says_when_the_flow_last_ran_tests_and_what_they_said(self):
@@ -229,16 +233,16 @@ class StatusLine(Two):
         self.ok("flow.py", "start", "x is 2")
         self.ok("flow.py", "red", "--expect", "x", "--", sys.executable, "-B", "-m", "unittest", "t")
         line = sh_in(self.root, {"cwd": str(self.root)})
-        self.assertRegex(line, r"\| tests \d\d:\d\d \(red\): 1 passed, 1 failed, as the test of the phase must before the code$")
+        self.assertRegex(line, r"\n\d steps left \| tests: 1 failed, 1 passed, as expected before the code \(\d\d:\d\d\)$")
         (self.root / "none.py").write_text("print('x. Passed! - Failed: 0, Passed: 10'); raise SystemExit(1)\n")
         self.ok("flow.py", "red", "--expect", "x", "--", sys.executable, "-B", "none.py")
-        self.assertRegex(sh_in(self.root, {"cwd": str(self.root)}), r"\(red\): failed, as")     # it failed: never "0 failed"
+        self.assertRegex(sh_in(self.root, {"cwd": str(self.root)}), r"tests: failed, as")     # it failed: never "0 failed"
         self.assertNotIn("tests", sh_in(self.other, {"cwd": str(self.other)}))       # another branch, another worktree: not its tests
         self.assertEqual(self.ask("Edit", file_path=str(self.root / "src/app.py")), "pass")
         self.assertTrue(sh_in(self.root, {"cwd": str(self.root)}).endswith(", code changed since"))
         f = next((self.root / ".git/harness/phase").glob("*.tests"))
         f.write_text(json.dumps(dict(json.loads(f.read_text()), ts=86400 * 400, code=1, passed=None, failed=None)))     # an old run, no summary read
-        self.assertRegex(sh_in(self.root, {"cwd": str(self.root)}), r"tests \d\d \w+ \d\d:\d\d \(red\): failed")
+        self.assertRegex(sh_in(self.root, {"cwd": str(self.root)}), r"tests: failed, as expected before the code \(\d\d \w+ \d\d:\d\d\)")
         sys.path.insert(0, str(KIT / "hooks" / "lib"))
         import phase
         for text, want in (("== 3 failed, 41 passed, 1 skipped in 0.52s ==", (41, 3)), ("== 1 failed, 2 passed, 1 error in 3s ==", (2, 2)),
@@ -264,34 +268,136 @@ class StatusLine(Two):
         self.ok("flow.py", "approve", "x", "--risk", "none")
         self.assertTrue(bar().endswith("| approved"), bar())                  # no risk, nothing to say
         self.ok("flow.py", "start", "x is 2")
-        self.assertRegex(bar(), r"\| \d left to close$")
+        self.assertRegex(bar(), r"\n\d steps left$")
         (self.root / "tests").mkdir(exist_ok=True)
         self.assertEqual(self.ask("Write", file_path=str(self.root / "tests/test_x.py"), content="x"), "pass")
         self.assertNotIn("left", bar())                                       # edited before any test ran: the number is of other code
         (self.root / "tests/test_x.py").write_text("raise SystemExit('x' if '2' not in open('src/app.py').read() else 0)\n")
         run = (sys.executable, "-B", "tests/test_x.py")
         self.ok("flow.py", "red", "--expect", "x", "--", *run)
-        self.assertRegex(bar(), r"\| \d left to close \| tests")
+        self.assertRegex(bar(), r"\n\d steps left \| tests")
         (self.root / "src/app.py").write_text("x = 2\n")
         self.ok("flow.py", "green", "--", *run)
-        self.assertNotIn("YOUR READING", bar())                               # the review comes first
+        self.assertNotIn("YOUR TURN", bar())                               # the review comes first
         review("RISK: money\nVERDICT: fix")
-        self.assertIn("| risk: money | 2 left to close |", bar())
-        self.assertNotIn("YOUR READING", bar())
+        self.assertRegex(bar(), r"\n2 steps left \| tests: .* \| risk: money$")
+        self.assertNotIn("YOUR TURN", bar())
         review("VERDICT: ok")
         self.assertIn("risk: money, not said by the review", bar())
         review("RISK: money\nVERDICT: ok")
-        self.assertRegex(bar(), r"\| phase 1: x is 2 \| YOUR READING: \d files? \| risk: money \| 1 left to close \| tests")
-        self.assertIn("YOUR READING", bar())
+        self.assertRegex(bar(), r"\| phase 1: x is 2\nYOUR TURN: /harness:end-phase, \d files? to read \| tests: .* \| risk: money$")
+        self.assertIn("\x1b[0;38;5;16;48;5;220mYOUR TURN", sh_in(self.root, {"cwd": str(self.root)}, color=True))
+        message = lambda: hook("context.py", {"hook_event_name": "UserPromptSubmit", "session_id": "s", "cwd": str(self.root), "prompt": "go on"})
+        self.assertEqual(self.ask("Edit", file_path=str(self.root / "src/app.py")), "pass")
+        self.assertNotIn("YOUR TURN", bar())
+        self.assertIn("code changed since", bar())
+        message()                                                             # the edit was let through and never happened
+        self.assertIn("YOUR TURN", bar())
+        self.assertNotIn("code changed since", bar())
+        (self.root / "src/app.py").write_text("x = 2  # by the shell\n")
+        message()                                                             # a change no hook saw
+        self.assertNotIn("YOUR TURN", bar())
+        self.assertRegex(bar(), r"\d steps left \| tests: .*code changed since")
+        (self.root / "src/app.py").write_text("x = 2\n")
+        message()
+        self.assertIn("YOUR TURN", bar())
         self.ok("flow.py", "human-read")
-        self.assertIn("| risk: money | ready to close |", bar())
-        self.assertNotIn("YOUR READING", bar())
+        self.assertRegex(bar(), r"\nREADY: /harness:end-phase \| tests: .* \| risk: money$")
+        self.assertNotIn("YOUR TURN", bar())
         self.ok("flow.py", "close")
-        for word in ("risk", "close |", "READING"):
+        for word in ("risk", "READY", "TURN", "left"):
             self.assertNotIn(word, bar())
         self.assertIn("tests", bar())
         self.ok("flow.py", "drop")
         self.assertEqual(bar(), "feature/x")                                  # nothing of a flow that is gone
+
+    def test_all_tests_is_the_whole_project_not_the_phase_run_after_it(self):
+        say = lambda n: "import sys; ok = '2' in open('src/app.py').read(); print('%d passed in 0.1s' if ok else '1 failed in 0.1s'); sys.exit(not ok)" % n
+        (self.root / ".claude").mkdir(exist_ok=True)
+        f = self.root / ".claude/harness.json"
+        f.write_text(json.dumps(dict(json.loads(f.read_text()) if f.is_file() else {}, test_command=[sys.executable, "-B", "-c", say(16)])))
+        self.ok("flow.py", "explore", "Fix x", "--lane", "fix")
+        self.ok("flow.py", "approve", "x", "--risk", "none")
+        self.ok("flow.py", "start", "x is 2")
+        run = (sys.executable, "-B", "-c", say(14))
+        self.ok("flow.py", "red", "--expect", "failed", "--", *run)
+        (self.root / "src/app.py").write_text("x = 2\n")
+        self.ok("flow.py", "green", "--", *run)
+        self.assertIn("\ntests: 14 passed (", sh_in(self.root, {"cwd": str(self.root)}).replace(" | ", "\n"))
+        self.ok("flow.py", "full")
+        self.assertIn("all tests: 16 passed (", sh_in(self.root, {"cwd": str(self.root)}))
+
+    def test_color_and_words_follow_what_the_flow_decided(self):
+        flow = lambda *a: self.run_("flow.py", *a)[0]
+        bar = lambda: sh_in(self.root, {"cwd": str(self.root)}, color=True)
+        project = "import sys; print('FAILED tests/test_old.py::test_a - x'); print('1 failed, 15 passed in 0.1s'); sys.exit(1)"
+        (self.root / ".claude").mkdir(exist_ok=True)
+        f = self.root / ".claude/harness.json"
+        f.write_text(json.dumps(dict(json.loads(f.read_text()) if f.is_file() else {}, test_command=[sys.executable, "-B", "-c", project])))
+        self.ok("flow.py", "explore", "Fix x", "--lane", "fix")
+        self.ok("flow.py", "approve", "x", "--risk", "none")
+        self.ok("flow.py", "start", "x is 2")
+        self.assertIn("\x1b[0;33mall tests: 1 failed as before the change, 15 passed (", bar())
+        self.assertNotIn("changed since", bar())
+        run = lambda out, code: (sys.executable, "-B", "-c", "print('%s in 0.1s'); raise SystemExit(%d)" % (out, code))
+        self.assertNotEqual(flow("red", "--expect", "x", "--", *run("1 passed", 0)), 0)
+        self.assertIn("\x1b[0;1;31mtests: 1 passed, refused: it must fail before the code (", bar())
+        self.assertNotEqual(flow("red", "--expect", "boom", "--", *run("1 failed", 1)), 0)
+        self.assertIn("\x1b[0;1;31mtests: 1 failed, refused: not the failure expected (", bar())
+        real = (sys.executable, "-B", "-c", "ok = '2' in open('src/app.py').read(); print('1 %s in 0.1s' % ('passed' if ok else 'failed')); raise SystemExit(not ok)")
+        self.ok("flow.py", "red", "--expect", "1 failed", "--", *real)
+        self.assertIn("\x1b[0;33mtests: 1 failed, as expected before the code (", bar())
+        (self.root / "src/app.py").write_text("x = 2\n")
+        self.ok("flow.py", "green", "--", *real)
+        self.assertIn("\x1b[0;32mtests: 1 passed (", bar())
+        self.ok("flow.py", "full")
+        self.assertIn("\x1b[0;33mall tests: 1 failed as before the change, 15 passed (", bar())
+        (self.root / "src/app.py").write_text("x = 1\n")
+        self.assertNotEqual(flow("full"), 0)
+        self.assertIn("\x1b[0;1;31mtests of a phase: 1 failed (", bar())
+
+    def test_the_third_row_says_what_may_run_out(self):
+        now = time.time()
+        data = {"cwd": str(self.root), "model": {"display_name": "Model 1"}, "effort": {"level": "medium"}, "context_window": {"used_percentage": 71},
+                "rate_limits": {"five_hour": {"used_percentage": 12.4, "resets_at": now + 7290}, "seven_day": {"used_percentage": 93, "resets_at": now + 6 * 86400 + 58000}}}
+        last = sh_in(self.root, data, color=True, rows=3).split("\n")[-1]
+        for part in ("0;mModel 1 medium", "0;33mcontext 71%", "0;1;31mweek 93%, resets " + time.strftime("%a %H:%M", time.localtime(now + 6 * 86400 + 58000))):
+            self.assertIn("\x1b[" + part + "\x1b[0m", last)
+        self.assertNotIn("hours", last)
+        for limits in (None, {}, {"seven_day": None}, {"seven_day": {"used_percentage": None}}):      # no subscription, or no answer yet
+            last = sh_in(self.root, dict(data, rate_limits=limits, effort=None), rows=3).split("\n")[-1]
+            self.assertTrue(last.startswith("Model 1 | context 71% | "), last)
+            self.assertNotIn("week", last)
+        self.ok("flow.py", "explore", "Fix x", "--lane", "fix")
+        self.ok("flow.py", "approve", "x", "--risk", "money")
+        top = "feature/x | approved\nrisk: money\n"
+        for odd in ("2026-12-26T19:40:00Z", (now + 7290) * 1000, None):         # another shape: the percentage stays, the hour goes
+            out = sh_in(self.root, dict(data, rate_limits={"seven_day": {"used_percentage": 3, "resets_at": odd}}), rows=3)
+            self.assertTrue(out.startswith(top), out)
+            self.assertIn("| week 3% | ", out)
+        for odd in ({"rate_limits": "x"}, {"rate_limits": {"seven_day": {"used_percentage": "3%"}}}, {"model": "x", "effort": 3, "cost": "x", "context_window": []}):
+            out = sh_in(self.root, dict(data, **odd), rows=3)
+            self.assertTrue(out.startswith(top), out)
+            self.assertIn("GB free", out)
+
+    def test_a_clock_that_jumps_does_not_change_what_the_line_says(self):
+        self.ok("flow.py", "explore", "Fix x", "--lane", "fix")
+        self.ok("flow.py", "approve", "x", "--risk", "none")
+        self.ok("flow.py", "start", "x is 2")
+        bar = lambda: sh_in(self.root, {"cwd": str(self.root)})
+        red = lambda: self.ok("flow.py", "red", "--expect", "x", "--", sys.executable, "-B", "-c", "raise SystemExit('x')")
+        red()
+        for kind in ("*.tests", "*.left"):
+            f = next((self.root / ".git/harness/phase").glob(kind))
+            f.write_text(json.dumps(dict(json.loads(f.read_text()), ts=time.time() + 18)))
+        self.assertEqual(self.ask("Write", file_path=str(self.root / "tests/test_x.py"), content="x"), "pass")
+        self.assertIn("code changed since", bar())
+        self.assertNotIn("left", bar())
+        f = next((self.root / ".git/harness/phase").glob("*.edit"))
+        os.utime(f, (time.time() + 18,) * 2)
+        red()
+        self.assertNotIn("code changed since", bar())
+        self.assertIn("left", bar())
 
     def test_a_conflict_is_loud_while_fresh_and_goes_when_it_is_over(self):
         self.ok("flow.py", "explore", "Fix x", "--lane", "fix")
@@ -302,20 +408,23 @@ class StatusLine(Two):
         bar = lambda: sh_in(self.root, {"cwd": str(self.root)})
         self.assertNotIn("CONFLICT", bar())                                   # the line only reads: the board has not looked yet
         self.prompt()
-        self.assertIn("| CONFLICT: src/app.py also changed in feature/y", bar())
+        self.assertIn("\nCONFLICT: src/app.py also changed in feature/y", bar())
         f = next((self.root / ".git/harness/board/overlap").glob("feature-x*"))
         os.utime(f, (f.stat().st_atime, f.stat().st_mtime - 1000))
-        self.assertRegex(bar(), r"\| conflict at \d\d:\d\d: src/app.py also")
+        self.assertRegex(bar(), r"\nconflict at \d\d:\d\d: src/app.py also")
         (self.other / "src/app.py").write_text(was)
         self.prompt()                                                         # the next message of the person
         self.assertNotIn("onflict", bar().replace("CONFLICT", "conflict"))
 
 
-def sh_in(cwd, data):
+def sh_in(cwd, data, color=False, rows=2):
+    """The last row, of the session and the machine, comes only with rows=3."""
     import subprocess
-    r = subprocess.run([sys.executable, str(KIT / "scripts/statusline.py")], cwd=cwd, input=json.dumps(data).encode(), capture_output=True)
+    env = {k: v for k, v in os.environ.items() if k != "NO_COLOR"}
+    r = subprocess.run([sys.executable, str(KIT / "scripts/statusline.py")], cwd=cwd, env=env if color else dict(env, NO_COLOR="1"), input=json.dumps(data).encode(), capture_output=True)
     assert r.returncode == 0, r.stderr
-    return r.stdout.decode("utf-8").strip()
+    out = r.stdout.decode("utf-8").strip().split("\n")
+    return "\n".join(out[:-1] if rows == 2 and out[-1].endswith("GB free") else out)
 
 
 class Facts(Two):

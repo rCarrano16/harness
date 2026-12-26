@@ -49,13 +49,17 @@ def run(cmd, quiet=False):
         raise SystemExit("command not found: %s" % cmd[0])
     r = subprocess.run([exe, *cmd[1:]], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     text = redact(r.stdout.decode("utf-8", "replace"))[0]
-    if NOW.get("root"):                  # for the status line: the last time tests ran through the flow, and what they said
+    apart = quiet and NOW.get("step") == "full"      # a phase run again after the whole project: it shows only if it fails
+    if NOW.get("root") and not (apart and not r.returncode):    # for the status line: the last time tests ran through the flow, and what they said
         try:
             n = phase.counts(text)
             if n and bool(r.returncode) != bool(n[1]):      # never "0 failed" on a run that failed, nor failures on one that passed
                 n = None
             phase.tests_file(NOW["root"]).write_text(json.dumps(
-                {"ts": time.time(), "step": NOW["step"], "code": r.returncode, "passed": n and n[0], "failed": n and n[1]}), encoding="utf-8")
+                {"ts": time.time(), "step": NOW["step"], "code": r.returncode, "passed": n and n[0], "failed": n and n[1],
+                 "apart": apart, "ok": False}), encoding="utf-8")      # ok: main() says so when the step is accepted
+            phase.tests_file(NOW["root"]).with_suffix(".edit").unlink(missing_ok=True)
+            NOW["ran"] = True
         except OSError:
             pass
     if not quiet:
@@ -273,6 +277,12 @@ def main():
         return print("the flow of this branch is gone; the code is as it was")
     phase.save(root, st)
     phase.note_left(root, cfg, st)
+    if NOW.get("ran"):
+        try:
+            f = phase.tests_file(root)
+            f.write_text(json.dumps(dict(json.loads(f.read_text(encoding="utf-8")), ok=True)), encoding="utf-8")
+        except (OSError, ValueError):
+            pass
     if a.step in ("explore", "approve", "start", "close") and session_id():
         mark(cwd, st["task"], {"explore": "explore", "approve": "plan", "start": "build", "close": "closed"}[a.step])
     print("ok: %s" % a.step)

@@ -91,6 +91,12 @@ def notes(data, starting):
     if not starting:
         out.append(record_note(root, cfg, me, record.work_file(dir_, me)))
         out.append(size_note(data, root))
+    try:                                       # last and apart: it is for the status line, and must not take the notes away
+        st = phase.load(root)
+        if st and st["stage"] == "build":
+            phase.note_left(root, cfg, st)
+    except Exception:
+        pass
     return [o for o in out if o]
 
 

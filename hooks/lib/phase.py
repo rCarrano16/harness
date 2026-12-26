@@ -37,16 +37,26 @@ def left_file(root):
 
 
 def note_left(root, cfg, st):
-    """Counted when a step runs, because the status line must not compute. The reading is the person's turn only once the review is over."""
+    """Counted when a step runs, because the status line must not compute, and at each message of the person,
+    because an edit let through may not have happened, and the shell or an editor changes code unseen. The reading is the person's turn only once the review is over."""
+    global _KEPT
     if st["stage"] != "build":
         return left_file(root).unlink(missing_ok=True)
     try:
+        _KEPT = {}                           # one look at the code answers every question below
         now, rv = fingerprint(root, cfg), st.get("review") or {}
         turn = rv.get("print") == now and (rv["verdict"] == "ok" or (st.get("dismissed") or {}).get("print") == now)
         read = risky(root, cfg, st) if turn and (st.get("human_read") or {}).get("print") != now else []
         left_file(root).write_text(json.dumps({"ts": time.time(), "left": len(missing(root, cfg, st)), "read": len(read)}), encoding="utf-8")
+        t = json.loads(tests_file(root).read_text(encoding="utf-8")) if tests_file(root).is_file() else {}
+        ran = st.get(t.get("step"))
+        if t.get("ok") and isinstance(ran, dict) and "print" in ran:        # the code those tests ran on is known: the mark says the truth
+            mark = tests_file(root).with_suffix(".edit")
+            mark.unlink(missing_ok=True) if ran["print"] == now else mark.write_text("", encoding="utf-8")
     except Exception:                        # for show only: the step that just ended is saved, and must not look failed
         left_file(root).unlink(missing_ok=True)
+    finally:
+        _KEPT = None
 
 
 def load(root, name=None):
@@ -71,8 +81,20 @@ def is_code(rel, cfg):
     return not (ours(rel) or is_doc(rel, cfg) or matches(rel, cfg["test_paths"]))
 
 
+_KEPT = None                                   # trees already read, only while note_left() runs
+
+
 def _tree(root, commit=None):
     """{file: blob id} of the working tree (new files included), or of a commit."""
+    if _KEPT is None:
+        return _read_tree(root, commit)
+    key = (str(root), commit)
+    if key not in _KEPT:
+        _KEPT[key] = _read_tree(root, commit)
+    return _KEPT[key]
+
+
+def _read_tree(root, commit):
     tree = commit
     if not commit:
         idx = state_dir(root) / ("index-%d" % os.getpid())
@@ -174,8 +196,10 @@ def wrote(root, rel, cfg):
     if st and st["stage"] == "build" and not st.get("wrote") and not os.path.isabs(rel) and is_code(rel, cfg):
         st["wrote"] = True
         save(root, st)
-    if not os.path.isabs(rel) and not ours(rel) and not is_doc(rel, cfg) and (tests_file(root).is_file() or left_file(root).is_file()):
-        tests_file(root).with_suffix(".edit").write_text("", encoding="utf-8")       # the status line: code changed after the last step
+    if not os.path.isabs(rel) and not ours(rel) and not is_doc(rel, cfg):       # for the status line. Marks, not times: a clock may jump back
+        left_file(root).unlink(missing_ok=True)                                      # the count was of other code
+        if tests_file(root).is_file():
+            tests_file(root).with_suffix(".edit").write_text("", encoding="utf-8")   # gone when tests run again
 
 
 def reviewed(root, cfg, report):
