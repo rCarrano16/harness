@@ -303,7 +303,7 @@ def missing(root, cfg, st):
         out.append("the review verdict is '%s': fix it, or the user dismisses the findings (flow.py dismiss \"<why>\")" % rv["verdict"])
     risk = risky(root, cfg, st)
     if risk and (st.get("human_read") or {}).get("print") != now:
-        out.append("the user's line by line reading of %s (flow.py human-read)" % ", ".join(risk[:10]))
+        out.append("the user's line by line reading of %s (/harness:end-phase or /harness:end-worktree shows them and asks)" % ", ".join(risk[:10]))
     if st.get("lane") not in ("trivial", "research") and not has_record(root, cfg):
         out.append("the work record of this branch (skill harness:record): work_record.py start \"<the work>\" --what \"<what changes>\"")
     waived = st.get("docs_ok") or []

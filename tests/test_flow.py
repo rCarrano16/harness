@@ -260,7 +260,7 @@ class Flow(Two):
                 self.flow(*GREEN)
                 self.review(review)
                 if must:
-                    self.assertIn("line by line reading of src/app.py", self.no("close"))
+                    self.assertIn("line by line reading of src/app.py (/harness:end-phase or /harness:end-worktree shows them and asks)", self.no("close"))
                     self.flow("human-read")
                 self.flow("close")
                 sh(self.root, "git", "checkout", "-q", "--", "src")
