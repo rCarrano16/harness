@@ -267,12 +267,14 @@ def main():
         if left:
             raise SystemExit("not closed. Missing:\n- " + "\n- ".join(left))
         st.update(stage="closed", closed=stamp(head=head))
+        phase.page_file(root).unlink(missing_ok=True)
         late = phase.unread(root, cfg, st)
         if late:
             print("changed after the user's reading, and not read by them: %s. Say so to the user" % ", ".join(late[:10]))
     elif a.step == "drop":
         phase._file(root).unlink(missing_ok=True)
-        for kind in (".tests", ".left", ".edit"):          # what the status line shows of this flow
+        phase.page_file(root).unlink(missing_ok=True)
+        for kind in (".tests", ".left", ".edit", ".closing"):          # what the status line shows of this flow
             phase.tests_file(root).with_suffix(kind).unlink(missing_ok=True)
         return print("the flow of this branch is gone; the code is as it was")
     phase.save(root, st)

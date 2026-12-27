@@ -301,10 +301,26 @@ class StatusLine(Two):
         (self.root / "src/app.py").write_text("x = 2\n")
         message()
         self.assertIn("YOUR TURN", bar())
+        say = lambda text: hook("context.py", {"hook_event_name": "UserPromptSubmit", "session_id": "s", "cwd": str(self.root), "prompt": text})
+        stop = lambda *tasks: hook("log_run.py", {"hook_event_name": "Stop", "session_id": "s", "cwd": str(self.root), "background_tasks": list(tasks)})
+        say("/harness:end-phase")
+        self.assertIn("\nYOUR TURN: read 1 file, the question comes on your screen | ", bar())
         self.ok("flow.py", "human-read")
+        stop({"id": "a1", "type": "subagent", "status": "running", "description": "x"})     # an agent still works: the closing goes on
+        say("<task-notification>\n<status>completed</status>")
+        self.assertIn("\nCLOSING: wait for the summary | ", bar())
+        self.assertNotIn("READY", bar())
+        stop()                                                                # it stopped halfway, and nothing will wake it
+        self.assertIn("READY: /harness:end-phase", bar())
+        say("/harness:end-phase")
+        say("what is this?")                                                  # they went back to talking
         self.assertRegex(bar(), r"\nREADY: /harness:end-phase \| tests: .* \| risk: money$")
         self.assertNotIn("YOUR TURN", bar())
+        say("/harness:end-phase")
         self.ok("flow.py", "close")
+        self.assertIn("\nCLOSING: commit and push left, wait for the summary | ", bar())
+        stop()
+        self.assertNotIn("CLOSING", bar())
         for word in ("risk", "READY", "TURN", "left"):
             self.assertNotIn(word, bar())
         self.assertIn("tests", bar())

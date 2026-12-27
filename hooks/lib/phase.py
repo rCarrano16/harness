@@ -15,6 +15,7 @@ from pathlib import Path
 
 import record
 from common import GENERATED, git, in_agent, is_doc, matches, state_dir
+from secrets_rules import redact
 
 PROOFS = ("test", "baseline", "check")
 LANES = {"fix": "test", "feature": "test", "refactor": "baseline", "migration": "test", "research": "check", "trivial": "check"}
@@ -261,6 +262,46 @@ def risky(root, cfg, st):
             and (matches(f, cfg["risk_paths"]) or said != {"none"} and is_code(f, cfg))]
 
 
+def page_file(root):
+    """The whole change, for the person to read. Gone when the phase closes or the flow is dropped."""
+    return state_dir(root) / "read" / (_file(root).stem + ".diff")
+
+
+def to_read(root, cfg, st):
+    """What the person reads, for the question itself: the tool shortens what a session writes before a command, and shows only
+    the first lines of a long question. So first where the whole change is, and then the code, as far as it fits."""
+    files = risky(root, cfg, st)
+    out = [", ".join(files[:15]) + (" and %d more" % (len(files) - 15) if files[15:] else "")]
+    whole, code, where = [], [], []
+    for f in files:
+        diff = git(root, "diff", "--no-ext-diff", "--no-color", st["base"], "--", f) or ""
+        rows = diff[diff.find("\n@@") + 1:].splitlines() if "\n@@" in diff else [
+            "+" + r for r in (Path(root) / f).read_text(encoding="utf-8", errors="replace").splitlines()]      # git does not know it yet
+        at, n = [], 0
+        for r in rows:                                         # the first line of each group that changed, in the file as it is now
+            m = re.match(r"@@ \S+ \+(\d+)", r)
+            if m:
+                n, inside = int(m.group(1)), False
+                continue
+            if r.startswith("\\"):                              # "\\ No newline at end of file" is no line of the file
+                continue
+            if r[:1] in "+-" and r and "\n@@" in diff and not inside:
+                at.append(str(n))
+            inside = r[:1] in ("+", "-")
+            n += r[:1] != "-"
+        where.append("%s, line%s %s" % (f, "s"[len(at) < 2:], ", ".join(at[:12])) if at else "%s, all of it" % f)
+        whole += ["", f] + rows
+        code += [r for r in rows if r[:1] in ("+", "-") and r.strip("+- ")]
+    page = page_file(root)
+    page.parent.mkdir(parents=True, exist_ok=True)
+    page.write_text(redact("\n".join(whole).strip() + "\n")[0], encoding="utf-8")
+    out += ["Open to read, this question waits: " + page.as_posix(), "Changed at: " + "; ".join(where[:5]) + (" and %d more" % (len(where) - 5) if where[5:] else "")]
+    red = st.get("red")
+    if red:
+        out.append("Test seen failing first: " + (red.get("expect") or " ".join(red["cmd"])))
+    return redact("\n".join(out + code[:40]))[0]
+
+
 def docs_now(root, cfg, st):
     """{document this work changed: its content}. The reading of the person keeps it, to say later what came after."""
     tree = _tree(root)
@@ -330,7 +371,7 @@ def why_not_push(root, cfg, name=None, commit="HEAD"):
 
 # Steps that belong to the person: the guard turns them into a question on their screen.
 PERSON = {"approve": "Approve this plan? Code can be written after this.",
-          "human-read": "Did you read these files line by line?",
+          "human-read": "The work is not closed yet. Did you read these files line by line?",
           "dismiss": "Dismiss the findings of the review?",
           "no-test": "Change code in this phase without a test first?",
           "accept-tests": "Close this phase without the tests of the whole project passing? The reason goes in the pull request.",
@@ -358,7 +399,7 @@ def question(commands, root, cfg):
         after = [argv[i + 1] for argv in commands for i, a in enumerate(argv[:-1]) if a.replace("\\", "/").endswith("flow.py")]
         return "This command hides which step it runs. Is it yours to approve?" if any(re.match(r"[$`%]", a) for a in after) else None
     if step == "human-read" and st:
-        extra = ", ".join(risky(root, cfg, st)[:15])
+        extra = to_read(root, cfg, st)
     else:
         extra = " ".join(words[words.index(step) + 1:] if step in words else [])[:300]
         if step == "approve" and st:
@@ -414,16 +455,35 @@ def _push(root):
     return _file(root).with_suffix(".push")
 
 
+def closing_file(root):
+    """There while the command that closes the work runs, for the status line: the person has nothing to type."""
+    return tests_file(root).with_suffix(".closing")
+
+
+def turn_over(root, tasks):
+    """The session stopped: the closing is over, and the push it left open too, unless something in the background will
+    wake it. Anything this cannot read counts as nothing running: at worst, the push asks once more."""
+    if not (isinstance(tasks, list) and any(isinstance(t, dict) and t.get("status") == "running" for t in tasks)):
+        _push(root).unlink(missing_ok=True)
+        closing_file(root).unlink(missing_ok=True)
+
+
+# What the tool sends as a message and nobody typed: an agent that ended, or another session.
+NOT_TYPED = re.compile(r"\s*<(?:task-notification|agent-message|cross-session-message)\b")
+
+
 def prompt(root, text):
     """Each message of the person. Only one that begins with the command that pushes leaves the push open, for this branch.
-    The tool also sends, as a message, the notice that an agent in the background ended: that one changes nothing."""
-    if (text or "").lstrip().startswith("<task-notification>"):
+    The tool also sends, as a message, what an agent in the background or another session says: that changes nothing."""
+    if NOT_TYPED.match(text or ""):
         return
     if re.match(r"\s*/(harness:)?(end-phase|end-worktree)\b", text or ""):
         _push(root).parent.mkdir(parents=True, exist_ok=True)
         _push(root).write_text(str(time.time()), encoding="utf-8")
+        closing_file(root).write_text("", encoding="utf-8")
     else:
         _push(root).unlink(missing_ok=True)
+        closing_file(root).unlink(missing_ok=True)
 
 
 def push_called(root):

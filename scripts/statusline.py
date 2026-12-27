@@ -24,6 +24,9 @@ def paint(kind, text):
 
 def waits(root, st):
     """What asks the person to act, and the risk. Only while the work is open, and only files are read."""
+    closing = phase.closing_file(root).is_file()
+    if st["stage"] == "closed" and closing:
+        return [paint("warn", "CLOSING: commit and push left, wait for the summary")], []
     if st["stage"] not in ("approved", "build"):
         return [], []
     out = []
@@ -37,7 +40,11 @@ def waits(root, st):
         if st["stage"] == "build":      # an edit takes this file away: the count is of other code
             others = n["left"] - bool(n["read"])                    # the reading is one of the things left: not said twice
             if n["read"]:
-                out.append(paint("turn", "YOUR TURN: /harness:end-phase, %d file%s to read" % (n["read"], "s"[n["read"] == 1:])))
+                files = "%d file%s" % (n["read"], "s"[n["read"] == 1:])
+                out.append(paint("turn", "YOUR TURN: read %s, the question comes on your screen" % files if closing else
+                                 "YOUR TURN: /harness:end-phase, %s to read" % files))
+            elif closing:
+                out.append(paint("warn", "CLOSING: wait for the summary"))
             elif not others:
                 out.append(paint("good", "READY: /harness:end-phase"))
             if others:
